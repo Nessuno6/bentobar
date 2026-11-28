@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
     <string name="nano_ask">Ask Gemini Nano</string>
     <string name="nano_asking">Thinking on device…</string>
     <string name="nano_download">Download Gemini Nano</string>
