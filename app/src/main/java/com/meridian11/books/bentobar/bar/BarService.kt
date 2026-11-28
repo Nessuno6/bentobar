@@ -123,6 +123,7 @@ class BarService : AccessibilityService() {
         syncDesks()
         Chips.update(this)
         com.meridian11.books.bentobar.ui.Setup.refresh(this)
+        com.meridian11.books.bentobar.items.Link.follow(android.os.SystemClock.elapsedRealtime())
         Log.i(TAG, "service connected")
     }
 

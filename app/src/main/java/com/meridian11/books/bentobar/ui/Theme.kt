@@ -95,23 +95,26 @@ class Palette(
     }
 
     companion object {
+        // One UI 9 neutral gray scale (gray_01 #FCFCFF, gray_05 #F3F3F5, gray_10 #E9E9EC, gray_15 #E4E4E7,
+        // gray_30 #B7B7BB, gray_40 #A3A3A7, gray_50 #848487, gray_60 #636368, gray_70 #4D4D52,
+        // gray_80 #3A3A3D, gray_90 #252528, gray_95 #17171A, gray_100 #010102) with BentoBar's teal accent.
         val Light = Palette(
             dark = false,
-            chrome = Color(0xFFECEFEE), surface = Color(0xFFF4F6F5), panel = Color(0xFFFFFFFF), sunk = Color(0xFFECF0EE),
-            line = Color(0xFFE1E6E4), edge = Color(0xFF7C8A87),
-            ink = Color(0xFF101A19), ink2 = Color(0xFF3F4D4B), ink3 = Color(0xFF596765),
-            accent = Color(0xFF0B6660), soft = Color(0xFFDCEDE8), primary = Color(0xFF133F43), onPrimary = Color(0xFFFFFFFF),
-            danger = Color(0xFFB3261E), warnGround = Color(0xFFFFF1CC), warnInk = Color(0xFF6B4100), raised = Color(0xFFFFFFFF),
+            chrome = Color(0xFFF3F3F5), surface = Color(0xFFF3F3F5), panel = Color(0xFFFCFCFF), sunk = Color(0xFFF3F3F5),
+            line = Color(0xFFE4E4E7), edge = Color(0xFF848487),
+            ink = Color(0xFF010102), ink2 = Color(0xFF4D4D52), ink3 = Color(0xFF636368),
+            accent = Color(0xFF0B6660), soft = Color(0xFFDCEDE8), primary = Color(0xFF133F43), onPrimary = Color(0xFFFCFCFF),
+            danger = Color(0xFFB3261E), warnGround = Color(0xFFFFF1CC), warnInk = Color(0xFF6B4100), raised = Color(0xFFFCFCFF),
             strip = listOf(Color(0xFFDDE6F3), Color(0xFFD5E8E6), Color(0xFFE3EEE9)), stripInk = Color(0xFF1F1F1F),
             stripOff = Color(0xFF133F43), stripOffInk = Color(0xFFF2FAF7),
         )
         val Dark = Palette(
             dark = true,
-            chrome = Color(0xFF1B1C1E), surface = Color(0xFF131416), panel = Color(0xFF1E2022), sunk = Color(0xFF292B2F),
-            line = Color(0xFF2F3135), edge = Color(0xFF7A7F85),
-            ink = Color(0xFFECEEF0), ink2 = Color(0xFFBEC2C7), ink3 = Color(0xFF9EA3AA),
+            chrome = Color(0xFF010102), surface = Color(0xFF010102), panel = Color(0xFF17171A), sunk = Color(0xFF252528),
+            line = Color(0xFF252528), edge = Color(0xFF848487),
+            ink = Color(0xFFFCFCFF), ink2 = Color(0xFFB7B7BB), ink3 = Color(0xFFA3A3A7),
             accent = Color(0xFF8FD0C0), soft = Color(0xFF1F3833), primary = Color(0xFFA6D3C6), onPrimary = Color(0xFF0B2A2C),
-            danger = Color(0xFFFFB4AB), warnGround = Color(0xFF3B2F14), warnInk = Color(0xFFF3D38E), raised = Color(0xFF44474C),
+            danger = Color(0xFFFFB4AB), warnGround = Color(0xFF3B2F14), warnInk = Color(0xFFF3D38E), raised = Color(0xFF3A3A3D),
             strip = listOf(Color(0xFF5B6F8A), Color(0xFF3F6F73), Color(0xFF4F7E78)), stripInk = Color(0xFFFFFFFF),
             stripOff = Color(0xFF133F43), stripOffInk = Color(0xFFF2FAF7),
         )
@@ -160,11 +163,11 @@ object Space {
     val xl = 24.dp
 }
 
-/** Corners: keycaps, small marks and a segment's parts; rows, buttons, segments, fields and notices; cards and the preview. */
+/** Corners: One UI 9 tokens — mini (8dp), thumb (12dp), card (26dp). */
 object Radius {
-    val small = 6.dp
-    val medium = 10.dp
-    val large = 16.dp
+    val small = 8.dp
+    val medium = 12.dp
+    val large = 26.dp
 }
 
 /** The least height (and width, for a square one) of what takes a click. */

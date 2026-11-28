@@ -92,4 +92,16 @@ class DeviceLinkRulesTest {
         // Heard last on an earlier link: counts from the new one.
         org.junit.Assert.assertFalse(DeviceLinkRules.quiet(now = 5 * stale, linkedAt = 5 * stale - 1, heardAt = 0))
     }
+
+    @Test fun relistenBacksOffAndStopsAfterRepeatedCloses() {
+        // First close after a quiet stretch relistens immediately.
+        assertEquals(0L, DeviceLinkRules.relistenDelayMs(consecutiveCloses = 1, sinceLastMs = DeviceLinkRules.RELISTEN_GAP_MS))
+        // Rapid first close waits RELISTEN_WAIT_MS, then doubles on each consecutive close.
+        assertEquals(DeviceLinkRules.RELISTEN_WAIT_MS, DeviceLinkRules.relistenDelayMs(consecutiveCloses = 1, sinceLastMs = 1_000))
+        assertEquals(DeviceLinkRules.RELISTEN_WAIT_MS * 2, DeviceLinkRules.relistenDelayMs(consecutiveCloses = 2, sinceLastMs = 0))
+        assertEquals(DeviceLinkRules.RELISTEN_WAIT_MS * 4, DeviceLinkRules.relistenDelayMs(consecutiveCloses = 3, sinceLastMs = 0))
+        assertEquals(DeviceLinkRules.RELISTEN_WAIT_MS * 8, DeviceLinkRules.relistenDelayMs(consecutiveCloses = 4, sinceLastMs = 0))
+        // Past the retry cap, gives up until the user or a fresh scan starts again.
+        assertNull(DeviceLinkRules.relistenDelayMs(consecutiveCloses = DeviceLinkRules.RELISTEN_MAX_ATTEMPTS + 1, sinceLastMs = 0))
+    }
 }

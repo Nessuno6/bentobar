@@ -99,9 +99,13 @@ class LinkTile : TileService() {
         val link = com.meridian11.books.bentobar.items.Link
         when {
             link.linked || link.connecting || link.waiting || link.paused -> link.unlink()
-            else -> startActivityAndCollapse(PendingIntent.getActivity(this, 0,
-                Intent(this, com.meridian11.books.bentobar.ui.LinkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                PendingIntent.FLAG_IMMUTABLE))
+            else -> link.autolink(quiet = false) {
+                runCatching {
+                    startActivityAndCollapse(PendingIntent.getActivity(this, 0,
+                        Intent(this, com.meridian11.books.bentobar.ui.LinkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        PendingIntent.FLAG_IMMUTABLE))
+                }
+            }
         }
         refresh()
     }

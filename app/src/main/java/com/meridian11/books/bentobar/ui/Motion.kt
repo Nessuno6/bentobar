@@ -2,8 +2,19 @@ package com.meridian11.books.bentobar.ui
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
 import com.meridian11.books.bentobar.data.Store
 
 /**
@@ -41,6 +52,23 @@ object Motion {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }.getOrDefault(1f)
 
+    /** One UI 9 default decelerate-dominant easing (`cubic-bezier(0.22, 0.25, 0, 1)`). */
+    val easing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+    /** One UI 9 press recoil durations: 100ms linear press, 350ms decelerate release. */
+    const val RECOIL_PRESS = 100
+    const val RECOIL_RELEASE = 350
+
     /** [spec], or straight to the end with "No animations". (The system's own scale Compose applies by itself.) */
     fun <T> spec(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> = if (off) snap() else spec
+}
+
+/** One UI 9 press recoil: scales to [pressedScale] (0.96 buttons, 0.98 cards, 0.99 rows) on press, releases with One UI easing. */
+fun Modifier.recoil(interaction: InteractionSource, pressedScale: Float = 0.96f): Modifier = composed {
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = Motion.spec(if (pressed) tween(Motion.RECOIL_PRESS, easing = LinearEasing) else tween(Motion.RECOIL_RELEASE, easing = Motion.easing)),
+        label = "recoil",
+    )
+    graphicsLayer { scaleX = scale; scaleY = scale }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.1-notch.3 (2026-11-28)
+
+- **Device link reliability:** linked devices now read their connected Bluetooth/companion accessories on a background thread (`DevicesItem.forOtherApps()`) even when the screen is off or the Device batteries item isn't in the bar; awaited channel `close()` before re-registering (eliminating `IllegalArgumentException`), raised stale timeout to 5 minutes (`STALE_MS = 10 * EVERY_MS`) to survive Doze delays, preserved fresh status across brief reconnects, kept passive receivers open on unlink/`BYE` for instant re-linking without GMS picker wakeup errors, auto-started `Link.follow()` on service connect, and coordinated tablet-open / phone-accept handshake.
+- **Earbuds icons:** parsed Samsung companion per-earbud battery levels and statuses (`left`/`right` + `type == 3`) so classic Bluetooth (BR/EDR) earbuds show accurate left, right, or both One UI earbud icons, with companion battery level fallback when Android's `getBatteryLevel()` returns `-1`.
+- **One UI 9 settings polish:** aligned neutral light/dark surfaces to One UI 9's gray scale (including true-black dark background `#010102`), updated card/control corner tokens (`8`/`12`/`26` dp) and capsule buttons, added decelerate easing and press recoil, added the floating glass bottom navigation capsule on narrow windows, and cleared all `oneui_lint.py` warnings.
+
 ## 2.3.1-notch.2 (2026-11-25)
 
 - **Device link:** removed the custom One UI pairing card (`LinkCard`) so both the **Device batteries** menu and the **Device link** Quick Settings tile open Google's Cross-Device picker directly; fixed channel cleanup on re-link, made **Unlink** stay unlinked cleanly on both sides, and distinguished **Linked** (actively receiving battery updates) from **Waiting** and **Paused for sharing**.

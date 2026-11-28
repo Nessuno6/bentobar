@@ -117,7 +117,7 @@ fun MenuCard(
     DropColumn(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
         Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.popIn(0f, 0.85f).size(30.dp).clip(RoundedCornerShape(10.dp))
+                Modifier.popIn(0f, 0.85f).size(30.dp).clip(RoundedCornerShape(12.dp))
                     .background(if (plain) Color.Transparent else MaterialTheme.colorScheme.primaryContainer).testTag("menu-symbol"),
                 contentAlignment = Alignment.Center,
             ) {
@@ -202,8 +202,8 @@ fun ChoiceLabel(text: String) = Text(text, style = MaterialTheme.typography.body
 @Composable
 fun MenuSegment(labels: List<String>, selected: Int, onChoose: (Int) -> Unit) {
     val ink = MaterialTheme.colorScheme.onSurface
-    val raised = if (isSystemInDarkTheme()) ink.copy(alpha = 0.20f) else Color.White.copy(alpha = if (LocalMenuGlass.current?.blur == true) 0.86f else 1f)
-    val shape = RoundedCornerShape(7.dp)
+    val raised = if (isSystemInDarkTheme()) ink.copy(alpha = 0.20f) else Color(0xFFFCFCFF).copy(alpha = if (LocalMenuGlass.current?.blur == true) 0.86f else 1f)
+    val shape = RoundedCornerShape(8.dp)
     androidx.compose.ui.layout.Layout({
         labels.forEachIndexed { i, label ->
             val source = remember { MutableInteractionSource() }
@@ -220,7 +220,7 @@ fun MenuSegment(labels: List<String>, selected: Int, onChoose: (Int) -> Unit) {
                     color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }, Modifier.fillMaxWidth().background(ink.copy(alpha = if (isSystemInDarkTheme()) 0.10f else 0.07f), RoundedCornerShape(10.dp)).padding(3.dp).selectableGroup()) { measurables, cs ->
+    }, Modifier.fillMaxWidth().background(ink.copy(alpha = if (isSystemInDarkTheme()) 0.10f else 0.07f), RoundedCornerShape(12.dp)).padding(3.dp).selectableGroup()) { measurables, cs ->
         val n = measurables.size
         val gap = 2.dp.roundToPx()
         val wants = measurables.map { it.maxIntrinsicWidth(androidx.compose.ui.unit.Constraints.Infinity) }
@@ -252,7 +252,7 @@ fun Sparkline(
     // Its well fades in, then the line draws in from its oldest reading to its newest, its fill clipped to the line's
     // head (§7.2); from its first reading, not the well's edge: a short history would otherwise pop in at the end.
     val part = rememberPart(30f)
-    Canvas(modifier.fadeIn(0f).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(10.dp)).background(track).part(part)) {
+    Canvas(modifier.fadeIn(0f).fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(track).part(part)) {
         val top = max ?: maxOf(values.maxOrNull() ?: 0.0, second?.maxOrNull() ?: 0.0, 1e-9)
         val drawn = if (part == null) 1f else MenuMotion.draw(part.ms())
         if (drawn <= 0f) return@Canvas
@@ -537,7 +537,7 @@ fun ActionTile(icon: String, label: String, selected: Boolean = false, onClick: 
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     Column(
-        Modifier.popIn(15f * (i / 4 + i % 4), 0.9f).width(84.dp).focusRing(focused, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).background(bg)
+        Modifier.popIn(15f * (i / 4 + i % 4), 0.9f).width(84.dp).focusRing(focused, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).background(bg)
             .hoverable(source)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .pointerHoverIcon(PointerIcon.Hand)

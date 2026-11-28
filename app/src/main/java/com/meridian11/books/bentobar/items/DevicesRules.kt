@@ -50,7 +50,9 @@ object DevicesRules {
      * and for earbuds their case's level, while Samsung knows it (an earbud in the case, or just out of it; else none).
      */
     data class Companion(val level: Int, val charging: Boolean, val case: Int? = null,
-                         val leftCharging: Boolean = false, val rightCharging: Boolean = false, val caseCharging: Boolean = false) {
+                         val leftCharging: Boolean = false, val rightCharging: Boolean = false, val caseCharging: Boolean = false,
+                         val left: Int? = null, val right: Int? = null,
+                         val leftPresent: Boolean = false, val rightPresent: Boolean = false, val earbuds: Boolean = false) {
         /** Which earbuds charge in their case, as One UI marks them: both, the left one, the right one, or none. */
         val chargingEars: Ears? get() = when {
             leftCharging && rightCharging -> Ears.BOTH
@@ -58,22 +60,43 @@ object DevicesRules {
             rightCharging -> Ears.RIGHT
             else -> null
         }
+        /**
+         * Which earbuds are connected in Samsung's companion list (works over classic BR/EDR Bluetooth too):
+         * per-earbud battery levels when Samsung reports them, else per-earbud battery statuses (2..5 = connected),
+         * else [Ears.BOTH] when Samsung's device type says earbuds (type 3).
+         */
+        val ears: Ears? get() = when {
+            left != null && right != null -> Ears.BOTH
+            left != null -> Ears.LEFT
+            right != null -> Ears.RIGHT
+            leftPresent && rightPresent -> Ears.BOTH
+            leftPresent -> Ears.LEFT
+            rightPresent -> Ears.RIGHT
+            earbuds -> Ears.BOTH
+            else -> null
+        }
     }
 
     /**
      * [RootTool]'s `batteries` lines as companions by address (upper case): `device`, address, type, level, status, left,
      * right, case; status 2 is charging and 5 full, as Android's battery statuses. A record without an address or a level
-     * is left out; a case of 0 or less is one Samsung doesn't know.
+     * is left out; a left, right or case of 0 or less is one Samsung doesn't know.
      */
     fun companions(out: String): Map<String, Companion> = out.lineSequence().mapNotNull { line ->
         val f = line.trim().split('\t')
         if (f.size < 5 || f[0] != "device") return@mapNotNull null
         val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: return@mapNotNull null
+        val type = f[2].trim().toIntOrNull()
         val level = f[3].trim().toIntOrNull()?.takeIf { it in 0..100 } ?: return@mapNotNull null
         val status = f[4].trim().toIntOrNull()
-        fun on(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull().let { it == 2 || it == 5 }
-        address to Companion(level, status == 2 || status == 5, f.getOrNull(7)?.trim()?.toIntOrNull()?.takeIf { it in 1..100 },
-            leftCharging = on(8), rightCharging = on(9), caseCharging = on(10))
+        fun pct(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
+        fun st(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()
+        fun on(i: Int) = st(i).let { it == 2 || it == 5 }
+        fun present(i: Int) = st(i).let { it != null && it in 2..5 }
+        address to Companion(level, status == 2 || status == 5, pct(7),
+            leftCharging = on(8), rightCharging = on(9), caseCharging = on(10),
+            left = pct(5), right = pct(6),
+            leftPresent = present(8), rightPresent = present(9), earbuds = type == 3)
     }.toMap()
 
     /** An earbuds' case as last read: whose (the earbuds' name), its level, and when ([at]: wall-clock milliseconds). */

@@ -19,8 +19,11 @@ import com.google.android.gms.dtdi.analytics.CorrelationData
 import com.google.android.gms.dtdi.core.WakeUpRequest
 import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.items.DevicesRules.Device
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Device batteries' link: another of the user's devices running BentoBar (a phone and a tablet), joined through Google's
@@ -61,6 +64,10 @@ object Link {
     private var requiet = false
     /** When the link was last registered again after the other side closed it, to hold a loop of closes back. */
     private var relistenedAt = 0L
+    /** Consecutive closes since the last message heard from the peer; caps passive relisten retries. */
+    private var consecutiveCloses = 0
+    /** Whether this side explicitly initiated the current link (only the initiator re-opens after AWDL/Quick Share). */
+    private var initiator = false
     /** Messages sent and heard, for the log. */
     private var sends = 0
     private var heard = 0
@@ -87,9 +94,9 @@ object Link {
     private val listening: Boolean get() = connection?.isClosed == false
     /** Channel is open and neither side unlinked (may still be waiting for the other side's first message). */
     private val active: Boolean get() = listening && !unlinked && !peerLeft
-    /** Linked: channel is open and fresh battery data has been heard from the other side. */
-    val linked: Boolean get() = active && status != null && SystemClock.elapsedRealtime() - statusAt <= DeviceLinkRules.STALE_MS
-    /** Waiting: channel is open and listening, but no fresh data has arrived from the other side yet. */
+    /** Linked: fresh battery data has been heard from the other side and neither side unlinked (survives brief GMS reconnects). */
+    val linked: Boolean get() = !unlinked && !peerLeft && status != null && SystemClock.elapsedRealtime() - statusAt <= DeviceLinkRules.STALE_MS
+    /** Waiting: channel is open or connecting, and no fresh data has arrived from the other side yet. */
     val waiting: Boolean get() = active && !linked
 
     /** The other side's devices as rows of Device batteries, besides [own]; none while not linked or when it went quiet. */
@@ -128,6 +135,8 @@ object Link {
     /** The user picked [participant]: open the link (Google wakes BentoBar there, which accepts). */
     fun open(participant: Participant) {
         opened = participant
+        initiator = true
+        consecutiveCloses = 0
         yielded = false
         unlinked = false
         peerLeft = false
@@ -139,9 +148,10 @@ object Link {
         if (busy && SystemClock.elapsedRealtime() - busyAt < DeviceLinkRules.LINGER_MS) {
             android.util.Log.i(TAG, "link refused: Quick Share or AWDL has the radio"); return
         }
-        // Kept too: if Quick Share takes the radio here, this side asks the other again once it is done, since the other
-        // side never hears why the link dropped.
+        // Kept too: if Quick Share takes the radio here, this side relistens once it is done.
         opened = participant
+        initiator = false
+        consecutiveCloses = 0
         yielded = false
         unlinked = false
         peerLeft = false
@@ -191,7 +201,7 @@ object Link {
                 yielded = false
                 opened?.let { participant ->
                     android.util.Log.i(TAG, "Quick Share and AWDL are done: linking again")
-                    start(participant, notifyFailure = false, accepting = false)
+                    start(participant, notifyFailure = false, accepting = !initiator)
                 }
             }
         }
@@ -203,10 +213,12 @@ object Link {
     private fun start(participant: Participant, notifyFailure: Boolean, accepting: Boolean) {
         val id = ++attempt
         val label = participant.displayName.toString()
-        // Close any previous channel before opening a new one: Play services throws IllegalArgumentException if still registered.
+        // Detach any previous channel and await its close inside the coroutine before registering again: Play services
+        // throws IllegalArgumentException if acceptConnection/openConnection runs before close completes.
         main.removeCallbacks(tick)
-        connection?.let { runCatching { it.closeFuture() } }
-        back?.let { runCatching { it.closeFuture() } }
+        main.removeCallbacks(reconnectWatch)
+        val oldMain = connection
+        val oldBack = back
         connection = null
         back = null
         peer = label
@@ -218,18 +230,24 @@ object Link {
             changed()
             android.util.Log.i(TAG, "link timed out")
             if (notifyFailure) showFailed(label)
+            scheduleReconnect()
         }
         connectTimeout = timeout
         main.postDelayed(timeout, DeviceLinkRules.CONNECT_TIMEOUT_MS)
         watchAwdl()
         changed()
         scope.launch {
+            oldMain?.let { runCatching { withTimeoutOrNull(3_000L) { it.close() } } }
+            oldBack?.let { runCatching { withTimeoutOrNull(3_000L) { it.close() } } }
+            if (id != attempt || !connecting) return@launch
             val result = runCatching {
                 if (accepting) participant.acceptConnection(CHANNEL) else participant.openConnection(CHANNEL)
             }.getOrElse { Result.failure(it) }
-            // The other direction ([back]); without it this side never hears a link the other side opened itself.
-            val reverse = if (result.isFailure) null else runCatching {
-                if (accepting) participant.openConnection(CHANNEL) else participant.acceptConnection(CHANNEL)
+            // Only the initiator registers a passive accept channel alongside openConnection; passive/relisten paths
+            // must never call openConnection, which triggers Play services' DeviceLinkWakeupActivity on the peer and
+            // steals window focus there.
+            val reverse = if (result.isFailure || accepting) null else runCatching {
+                participant.acceptConnection(CHANNEL)
             }.getOrNull()?.getOrNull()
             main.post {
                 if (id != attempt || !connecting) {
@@ -240,7 +258,9 @@ object Link {
                 clearConnectTimeout()
                 result.onSuccess { use(it, reverse) }.onFailure {
                     android.util.Log.i(TAG, "link failed: ${it.javaClass.simpleName}")
+                    if (accepting) opened = null
                     if (notifyFailure) showFailed(label)
+                    scheduleReconnect()
                 }
                 connecting = false
                 changed()
@@ -267,7 +287,8 @@ object Link {
         connection = c
         back = reverse
         linkedAt = SystemClock.elapsedRealtime()
-        status = null
+        // Keep the last fresh status across brief GMS reconnects so the bar and widget don't blink out.
+        if (SystemClock.elapsedRealtime() - statusAt > DeviceLinkRules.STALE_MS) status = null
         c.registerReceiver(receiver)
         reverse?.registerReceiver(receiver)
         android.util.Log.i(TAG, "linked")
@@ -276,33 +297,56 @@ object Link {
     }
 
     /**
-     * Drops the link (Device batteries' Unlink, the tile): tells the other side so it stops too, then closes the
-     * channels and stays unlinked until the user picks a device again.
+     * Drops the link (Device batteries' Unlink, the tile): tells the other side so it stops sending and showing this
+     * side, stops our own ticks, and stays listening passively so tapping Link on either device reconnects at once.
      */
     fun unlink() {
         yielded = false
         unlinked = true
-        opened = null
+        initiator = false
+        consecutiveCloses = 0
         main.removeCallbacks(awdlWatch)
+        main.removeCallbacks(reconnectWatch)
+        main.removeCallbacks(tick)
+        clearConnectTimeout()
+        connecting = false
         val c = connection
-        if (c == null) { drop(); return }
-        // Update the UI at once, tell the other side to drop too, then close the channels.
         status = null
         changed()
+        if (c == null) return
         scope.launch {
-            runCatching { c.send(DeviceLinkRules.BYE.toByteArray()) }
-            main.post { drop() }
+            runCatching { withTimeoutOrNull(2_000L) { c.send(DeviceLinkRules.BYE.toByteArray()) } }
         }
     }
 
     /** Links again to the device last linked, without the picker (the tile). False when there is none to ask. */
     fun relink(quiet: Boolean = false): Boolean {
-        val participant = opened ?: return false
         if (active || connecting) return true
+        // Channel is already open in passive-listen mode (after unlink/BYE): resume sending immediately without tearing
+        // down GMS's channel or ephemeral token.
+        if (listening) {
+            yielded = false
+            unlinked = false
+            if (!quiet) {
+                peerLeft = false
+                consecutiveCloses = 0
+            }
+            linkedAt = SystemClock.elapsedRealtime()
+            watchAwdl()
+            main.removeCallbacks(tick)
+            tick.run()
+            changed()
+            return true
+        }
+        val participant = opened ?: return false
         yielded = false
         unlinked = false
-        if (!quiet) peerLeft = false
-        start(participant, notifyFailure = !quiet, accepting = false)
+        if (!quiet) {
+            peerLeft = false
+            initiator = true
+            consecutiveCloses = 0
+        }
+        start(participant, notifyFailure = !quiet, accepting = quiet)
         return true
     }
 
@@ -317,9 +361,9 @@ object Link {
         if (followedAt != 0L && now - followedAt < DeviceLinkRules.FOLLOW_MS) return
         followedAt = now
         if (known == null && opened == null) {
-            // The kept name is read off the main thread once; a later tick follows with it.
+            // The kept name is read off the main thread once, then follow runs with it (works even without DevicesItem ticking).
             followedAt = 0L
-            looker.execute { lastPeer() }
+            looker.execute { if (lastPeer() != null) main.post { follow(SystemClock.elapsedRealtime()) } }
             return
         }
         autolink(quiet = true) {}
@@ -346,8 +390,8 @@ object Link {
      */
     fun autolink(quiet: Boolean = false, onMissing: () -> Unit) {
         if (active || connecting) return
-        if (!quiet) unlinked = false
         if (relink(quiet)) return
+        if (!quiet) unlinked = false
         val name = lastPeer() ?: return onMissing()
         // The scan asks for Nearby devices (BLUETOOTH_SCAN), which the picker's first use asks the user for (LinkActivity).
         if (!canScan()) return onMissing()
@@ -378,7 +422,10 @@ object Link {
                     connecting = false
                     android.util.Log.i(TAG, "autolink: found the last device")
                     val participant = ParticipantImpl(device.deviceName, device.token, CorrelationData.createNew(), client)
-                    if (quiet) { opened = participant; yielded = false; start(participant, notifyFailure = false, accepting = false) }
+                    // Cross-Device SDK delivers messages from openConnection to acceptConnection: let the tablet open
+                    // and the phone accept passively so two auto-connecting sides don't both sit in acceptConnection.
+                    val isTablet = Env.app.resources.configuration.smallestScreenWidthDp >= 600
+                    if (quiet && !isTablet) { opened = participant; initiator = false; yielded = false; start(participant, notifyFailure = false, accepting = true) }
                     else open(participant)
                 }
             }
@@ -396,12 +443,15 @@ object Link {
         yielded = false
         unlinked = false
         peerLeft = false
+        initiator = false
+        consecutiveCloses = 0
         main.removeCallbacks(awdlWatch)
+        main.removeCallbacks(reconnectWatch)
         opened = null
         peer = null
         known = null
         looker.execute { runCatching { com.meridian11.books.bentobar.data.Kept.own(KEPT).remove(PEER_NAME) } }
-        drop()
+        drop(clearStatus = true)
     }
 
     /** Whether the scan [autolink] needs is allowed: Nearby devices' BLUETOOTH_SCAN. */
@@ -417,17 +467,34 @@ object Link {
         com.meridian11.books.bentobar.tile.LinkTile.refresh(Env.app)
     }
 
-    private fun drop() {
+    private fun drop(clearStatus: Boolean = false) {
         attempt++
         clearConnectTimeout()
         connecting = false
         main.removeCallbacks(tick)
-        connection?.let { c -> runCatching { c.closeFuture() } }
-        back?.let { c -> runCatching { c.closeFuture() } }
+        val oldMain = connection
+        val oldBack = back
         connection = null
         back = null
-        status = null
+        if (clearStatus) status = null
         changed()
+        if (oldMain != null || oldBack != null) scope.launch {
+            oldMain?.let { runCatching { withTimeoutOrNull(3_000L) { it.close() } } }
+            oldBack?.let { runCatching { withTimeoutOrNull(3_000L) { it.close() } } }
+        }
+    }
+
+    /** Background self-healing: even when this device's screen is off (bar hidden, so [follow] isn't ticked), rediscover the peer. */
+    private val reconnectWatch = Runnable {
+        if (!listening && !connecting && !unlinked && !peerLeft && !yielded && !busy) {
+            autolink(quiet = true) { scheduleReconnect() }
+        }
+    }
+
+    private fun scheduleReconnect(delayMs: Long = DeviceLinkRules.FOLLOW_MS) {
+        if (unlinked || peerLeft || yielded) return
+        main.removeCallbacks(reconnectWatch)
+        main.postDelayed(reconnectWatch, delayMs)
     }
 
     private val tick = object : Runnable {
@@ -442,25 +509,29 @@ object Link {
             if (DeviceLinkRules.quiet(now, linkedAt, statusAt)) {
                 val participant = opened
                 if (!requiet && participant != null) {
-                    // First registered again on the same device, which costs nothing; quiet again, looked for anew.
+                    // First registered again passively on the same device (never openConnection, to avoid waking the peer).
                     android.util.Log.i(TAG, "link quiet: registering again")
                     requiet = true
                     drop()
-                    start(participant, notifyFailure = false, accepting = false)
+                    start(participant, notifyFailure = false, accepting = true)
                 } else {
                     android.util.Log.i(TAG, "link quiet: looking again")
                     requiet = false
-                    drop()
+                    drop(clearStatus = true)
                     opened = null
                     followedAt = 0L
+                    scheduleReconnect(3_000L)
                 }
                 return
             }
-            val text = runCatching { DeviceLinkRules.encode(own()) }.getOrNull()
-            if (text != null) scope.launch {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) { runCatching { DeviceLinkRules.encode(own()) }.getOrNull() } ?: return@launch
+                if (c !== connection || !active) return@launch
                 val sent = runCatching { c.send(text.toByteArray()) }.getOrElse { Result.failure(it) }
-                sent.exceptionOrNull()?.let { android.util.Log.i(TAG, "send failed: ${it.javaClass.simpleName}") }
-                    ?: run { sends++; if (sends == 1 || sends % 10 == 0) android.util.Log.i(TAG, "sent $sends") }
+                sent.exceptionOrNull()?.let { e ->
+                    android.util.Log.i(TAG, "send failed: ${e.javaClass.simpleName}")
+                    main.post { onSendFailed(c) }
+                } ?: run { sends++; if (sends == 1 || sends % 10 == 0) android.util.Log.i(TAG, "sent $sends") }
             }
             main.postDelayed(this, DeviceLinkRules.EVERY_MS)
         }
@@ -474,10 +545,12 @@ object Link {
                     if (remoteConnection !== connection && remoteConnection !== back) return@post
                     android.util.Log.i(TAG, "the other side unlinked")
                     peerLeft = true
-                    opened = null
                     yielded = false
                     main.removeCallbacks(awdlWatch)
-                    drop()
+                    main.removeCallbacks(reconnectWatch)
+                    main.removeCallbacks(tick)
+                    status = null
+                    changed()
                 }
                 return
             }
@@ -497,6 +570,7 @@ object Link {
                 unlinked = false
                 peerLeft = false
                 requiet = false
+                consecutiveCloses = 0
                 status = got
                 statusAt = SystemClock.elapsedRealtime()
                 if (!was) { android.util.Log.i(TAG, "the other side linked"); main.removeCallbacks(tick); tick.run() }
@@ -520,22 +594,54 @@ object Link {
         back?.let { b -> runCatching { b.closeFuture() } }
         back = null
         connection = null
-        // The other side's BentoBar ended (Android stopped it, an update) or it linked again: this side registers again
-        // on the same device at once, so that it hears the other as soon as it is back. Closes in a row wait a while.
+        // The other side's BentoBar ended (Android stopped it, an update) or it linked again: passively listen again on
+        // the same device with exponential backoff and a retry cap so a closed/absent peer never spins in a loop.
         val participant = opened
         if (participant != null && !yielded && !unlinked && !peerLeft) {
             val now = SystemClock.elapsedRealtime()
-            val wait = if (now - relistenedAt < DeviceLinkRules.RELISTEN_GAP_MS) DeviceLinkRules.RELISTEN_WAIT_MS else 0L
-            relistenedAt = now + wait
-            main.postDelayed({
-                if (!listening && !connecting && !yielded && !unlinked && !peerLeft && opened === participant) start(participant, notifyFailure = false, accepting = true)
-            }, wait)
+            consecutiveCloses++
+            val wait = DeviceLinkRules.relistenDelayMs(consecutiveCloses, now - relistenedAt)
+            if (wait == null) {
+                android.util.Log.i(TAG, "link closed: stopping relisten after $consecutiveCloses closes")
+                opened = null
+                scheduleReconnect()
+            } else {
+                relistenedAt = now + wait
+                main.postDelayed({
+                    if (!listening && !connecting && !yielded && !unlinked && !peerLeft && opened === participant) start(participant, notifyFailure = false, accepting = true)
+                }, wait)
+            }
+        } else if (!yielded && !unlinked && !peerLeft) {
+            scheduleReconnect()
         }
-        status = null
         changed()
     }
 
-    /** This side's status: its own battery, its name and kind, and the devices Device batteries found here. */
+    /**
+     * A send failed on the active channel: Google Play services often remove the cached ephemeral device token on
+     * disconnection, after which reusing [opened] accepts locally but every send fails with ConnectionsException. Drop
+     * the dead token and rediscover the peer via a fresh scan with backoff instead of waiting out [DeviceLinkRules.STALE_MS].
+     */
+    private fun onSendFailed(c: RemoteConnection) {
+        if (c !== connection || !active) return
+        val now = SystemClock.elapsedRealtime()
+        consecutiveCloses++
+        val wait = if (consecutiveCloses <= 2) 3_000L else DeviceLinkRules.relistenDelayMs(consecutiveCloses, now - relistenedAt)
+        drop()
+        opened = null
+        if (wait == null) {
+            android.util.Log.i(TAG, "send failed: stopping rediscovery after $consecutiveCloses failures")
+            scheduleReconnect()
+            return
+        }
+        relistenedAt = now + wait
+        followedAt = 0L
+        main.postDelayed({
+            if (!listening && !connecting && !yielded && !unlinked && !peerLeft) autolink(quiet = true) { scheduleReconnect() }
+        }, wait)
+    }
+
+    /** This side's status: its own battery, its name and kind, and the devices Device batteries found here. Background thread. */
     private fun own(): DeviceLinkRules.Status {
         val app = Env.app
         val battery = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -552,7 +658,7 @@ object Link {
         val kind = if (app.resources.configuration.smallestScreenWidthDp >= 600) DevicesRules.Kind.TABLET else DevicesRules.Kind.PHONE
         val speed = battery?.takeIf { plugged && it.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0 }
             ?.let { ChargeSpeed.of(it.getIntExtra("charger_type", 0), it.getBooleanExtra("hv_charger", false)) }
-        return DeviceLinkRules.Status(DeviceLinkRules.Battery(kind, name, level, plugged, speed = speed), DeviceLinkRules.outgoing(DevicesItem.found()))
+        return DeviceLinkRules.Status(DeviceLinkRules.Battery(kind, name, level, plugged, speed = speed), DeviceLinkRules.outgoing(DevicesItem.forOtherApps()))
     }
 
     /** The test hook: whether linked, and what the other side sent (kinds and levels, no names). */

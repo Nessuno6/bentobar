@@ -161,9 +161,9 @@ internal fun BarPreview(states: Map<String, ItemState>, selected: String?, said:
     // colour is automatic, else the forced Light or Dark choice.
     val live by com.meridian11.books.bentobar.bar.BarLook.current.collectAsState()
     val bar = when (cfg.color) {
-        ColorMode.LIGHT -> Contrast.resolve(Color.White, null)
+        ColorMode.LIGHT -> Contrast.resolve(Color(0xFFFCFCFF), null)
         ColorMode.DARK -> Contrast.resolve(Contrast.DARK_TEXT, null)
-        ColorMode.AUTO -> live ?: Contrast.resolve(Color.White, null)
+        ColorMode.AUTO -> live ?: Contrast.resolve(Color(0xFFFCFCFF), null)
         // The running strip's look is the opposite already.
         ColorMode.OPPOSITE -> live ?: Contrast.resolve(Contrast.DARK_TEXT, null)
     }

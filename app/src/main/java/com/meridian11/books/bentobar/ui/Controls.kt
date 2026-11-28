@@ -570,9 +570,9 @@ fun BentoButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
         ButtonKind.WARN -> c.warnInk
     }
     val pad = when (kind) { ButtonKind.FILLED -> 18.dp; ButtonKind.TONAL, ButtonKind.WARN, ButtonKind.DANGER -> Space.l; else -> Space.m }
-    Row(modifier.heightIn(min = Target.control).alpha(if (enabled) 1f else DIMMED)
-        .states(interaction, veil = ink)
-        .background(ground, RoundedCornerShape(Radius.medium))
+    Row(modifier.recoil(interaction, 0.96f).heightIn(min = Target.control).alpha(if (enabled) 1f else DIMMED)
+        .states(interaction, radius = 999.dp, veil = ink)
+        .background(ground, CircleShape)
         .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = pad), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {

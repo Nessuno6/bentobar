@@ -29,8 +29,8 @@ object DeviceLinkRules {
 
     /** A message is sent this often while linked, and at once on linking. */
     const val EVERY_MS = 30_000L
-    /** A status older than this is not shown: the other side stopped sending (two missed messages and some). */
-    const val STALE_MS = 3 * EVERY_MS
+    /** A status older than this is not shown: the other side stopped sending (long enough to survive Doze delays). */
+    const val STALE_MS = 10 * EVERY_MS
     /** How long an outbound or incoming link waits to settle before giving up so the menu does not stay stuck. */
     const val CONNECT_TIMEOUT_MS = 20_000L
 
@@ -70,9 +70,24 @@ object DeviceLinkRules {
     /** What a side sends as it unlinks, so that the other stops sending until it is asked again (`Link.unlink`). */
     const val BYE = "bentobar-link bye"
 
-    /** The other side closing the link again within this of the last time waits [RELISTEN_WAIT_MS] before listening again. */
+    /** The other side closing the link again within this of the last time backs off from [RELISTEN_WAIT_MS]. */
     const val RELISTEN_GAP_MS = 10_000L
     const val RELISTEN_WAIT_MS = 15_000L
+    const val RELISTEN_MAX_WAIT_MS = 300_000L
+    /** Consecutive closes without hearing from the peer before passive relistening stops. */
+    const val RELISTEN_MAX_ATTEMPTS = 4
+
+    /**
+     * How long to wait before passively re-listening after a channel closes, or null to stop retrying.
+     * [consecutiveCloses] is 1-based; resets once a message is heard from the peer.
+     */
+    fun relistenDelayMs(consecutiveCloses: Int, sinceLastMs: Long): Long? {
+        if (consecutiveCloses <= 0) return 0L
+        if (consecutiveCloses > RELISTEN_MAX_ATTEMPTS) return null
+        if (consecutiveCloses == 1 && sinceLastMs >= RELISTEN_GAP_MS) return 0L
+        val shift = (consecutiveCloses - 1).coerceAtMost(4)
+        return (RELISTEN_WAIT_MS * (1L shl shift)).coerceAtMost(RELISTEN_MAX_WAIT_MS)
+    }
 
     /**
      * A link that heard nothing for [STALE_MS] (three of the other side's messages) since it came up or since its last

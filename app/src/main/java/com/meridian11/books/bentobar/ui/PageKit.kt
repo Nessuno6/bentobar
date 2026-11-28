@@ -55,8 +55,10 @@ private const val NAME_SHARE = 0.56f
  */
 @Composable
 internal fun PageColumn(modifier: Modifier = Modifier, width: Dp = PAGE_WIDTH, content: @Composable ColumnScope.() -> Unit) {
-    val margin = LocalWindowLayout.current.marginDp.dp
-    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = Space.xl),
+    val layout = LocalWindowLayout.current
+    val margin = if (layout.kind == WindowClass.NARROW) 10.dp else layout.marginDp.dp
+    val bottomPad = if (layout.kind == WindowClass.NARROW) 88.dp else Space.xl
+    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = bottomPad),
         contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = width).fillMaxWidth(), content = content)
     }
@@ -149,8 +151,8 @@ internal fun <T> ChoiceSetting(name: String, choices: List<Pair<T, String>>, sel
 @Composable
 internal fun SwitchSetting(name: String, checked: Boolean, help: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp)
-        .states(interaction, radius = Radius.small, inset = -Space.s)
+    Row(Modifier.fillMaxWidth().recoil(interaction, 0.99f).heightIn(min = 60.dp)
+        .states(interaction, radius = Radius.medium, inset = -Space.s)
         .toggleable(checked, interaction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingName(name, help, Modifier.weight(1f), enabled)

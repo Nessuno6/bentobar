@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -44,7 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -72,6 +76,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -79,6 +84,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.bar.BarStatus
+import com.meridian11.books.bentobar.util.Sym
+import com.meridian11.books.bentobar.util.SymIcon
 import kotlinx.coroutines.launch
 
 /** The settings window's three layouts. */
@@ -182,15 +189,29 @@ fun Shell(
     val c = Bento.colors
     BoxWithConstraints(Modifier.fillMaxSize().background(c.surface)) {
         val layout = windowLayout(maxWidth.value.toInt(), LocalDensity.current.fontScale)
+        val narrow = layout.kind == WindowClass.NARROW
         CompositionLocalProvider(LocalWindowLayout provides layout, LocalContentColor provides c.ink) {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().background(c.chrome).windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                    Header(layout.kind == WindowClass.NARROW, page, onPage, running, enabled, status, presenting, onEnabled, onTurnOn)
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().background(c.chrome).windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                        Header(narrow, page, onPage, running, enabled, status, presenting, onEnabled, onTurnOn)
+                    }
+                    // The page's name is no longer written above it: a screen reader still hears it when the page changes.
+                    val title = stringResource(page.title)
+                    Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .semantics { paneTitle = title }, content = content)
                 }
-                // The page's name is no longer written above it: a screen reader still hears it when the page changes.
-                val title = stringResource(page.title)
-                Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .semantics { paneTitle = title }, content = content)
+                // One UI 9 floating glass bottom navigation capsule on narrow/phone windows.
+                if (narrow) {
+                    BottomNavCapsule(
+                        page = page,
+                        onPage = onPage,
+                        step = !running,
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                            .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                            .padding(bottom = 8.dp, start = 10.dp, end = 10.dp),
+                    )
+                }
             }
         }
     }
@@ -202,18 +223,17 @@ private fun Header(narrow: Boolean, page: Page, onPage: (Page) -> Unit, running:
     val line = stringResource(statusLine(running, enabled, status, presenting))
     val tone = statusTone(running, enabled, status, presenting)
     if (narrow) Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(start = Space.l, end = Space.m), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Mark(stringResource(R.string.app_name))
-            Spacer(Modifier.width(Space.xs))
-            // The row scrolls sideways in a window too narrow for the tabs; its own padding keeps the focus ring whole.
-            Tabs(page, onPage, step = !running, pad = Space.m, gap = 0.dp, Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = Space.xs))
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 20.dp, end = Space.l, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
-            Status(line, tone, Modifier.weight(1f), atEnd = false)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
+                Status(line, tone, Modifier.fillMaxWidth(), atEnd = false)
+            }
             Spacer(Modifier.width(Space.m))
             Control(page, running, enabled, onEnabled, onTurnOn)
         }
-    } else Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
+    } else Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
         Mark(null)
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
@@ -223,6 +243,66 @@ private fun Header(narrow: Boolean, page: Page, onPage: (Page) -> Unit, running:
         Status(line, tone, Modifier.weight(1f), atEnd = true)
         Spacer(Modifier.width(28.dp))
         Control(page, running, enabled, onEnabled, onTurnOn)
+    }
+}
+
+/** One UI 9 floating glass bottom navigation capsule (56dp tall, 4dp inner padding, 48dp selected inner capsule, max 430dp wide). */
+@Composable
+private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, modifier: Modifier = Modifier) {
+    val c = Bento.colors
+    val glass = if (c.dark) Color(0xCC3A3A3D) else Color(0xCCFCFCFF)
+    val rim = if (c.dark) Color(0x1FFFFFFF) else Color(0x0D000000)
+    val selectedBg = if (c.dark) Color(0x3DFFFFFF) else Color(0x21000000)
+    val elevation = if (c.dark) 0.dp else 4.dp
+    Row(
+        modifier
+            .widthIn(max = 430.dp)
+            .height(56.dp)
+            .shadow(elevation, CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(glass, CircleShape)
+            .border(1.dp, rim, CircleShape)
+            .padding(horizontal = 4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { p ->
+            val chosen = p == page
+            val interaction = remember { MutableInteractionSource() }
+            val glyph = when (p) {
+                Page.BAR -> Sym.WIDGETS
+                Page.LOOK -> Sym.PALETTE
+                Page.SETUP -> Sym.TUNE
+                Page.ABOUT -> Sym.INFO
+            }
+            Box(
+                Modifier
+                    .recoil(interaction, 0.96f)
+                    .widthIn(min = 64.dp, max = 96.dp)
+                    .height(48.dp)
+                    .clip(CircleShape)
+                    .background(if (chosen) selectedBg else Color.Transparent, CircleShape)
+                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Box {
+                        SymIcon(glyph, size = 22.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
+                        if (p == Page.SETUP && step) {
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
+                        }
+                    }
+                    Text(
+                        stringResource(p.label),
+                        style = Bento.type.help.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal),
+                        color = if (chosen) c.ink else c.ink2,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

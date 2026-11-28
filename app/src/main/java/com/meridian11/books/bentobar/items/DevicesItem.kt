@@ -206,9 +206,10 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                     // The earbuds' case, while Samsung knows its level: kept, to show until the next reading.
                     if (kind == DevicesRules.Kind.HEADPHONES) companion?.case?.let { Cases.saw(d.alias ?: d.name.orEmpty(), it, companion.caseCharging) }
                     if (kind == DevicesRules.Kind.WATCH) level = companion?.level ?: level.takeIf { it in 0..100 } ?: RootBt.watchLevel(d.address.orEmpty()) ?: -1
+                    else if (kind == DevicesRules.Kind.HEADPHONES && level !in 0..100) level = companion?.level ?: level
                     DevicesRules.Audio(d.address.orEmpty(), d.alias ?: d.name.orEmpty(), level,
                         main = d.type != BluetoothDevice.DEVICE_TYPE_LE, deviceClass = cls,
-                        side = if (kind == DevicesRules.Kind.HEADPHONES) RootBt.side(d.address.orEmpty()) else null,
+                        side = if (kind == DevicesRules.Kind.HEADPHONES) RootBt.side(d.address.orEmpty()) ?: companion?.ears else null,
                         earbud = kind == DevicesRules.Kind.HEADPHONES && runCatching { leAudio?.connectedDevices?.contains(d) == true }.getOrDefault(false),
                         inUse = if (kind == DevicesRules.Kind.HEADPHONES) leAudio?.let { p ->
                             runCatching { p.getConnectionState(d) == android.bluetooth.BluetoothProfile.STATE_CONNECTED }.getOrNull()
@@ -337,10 +338,12 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                     MenuNote(stringResource(R.string.link_waiting, peer))
                     MenuEntry(Sym.LINK, stringResource(R.string.link_unlink)) { Link.unlink() }
                 }
-                // Opens Google's Cross-Device picker directly, the same way the Device link tile does.
+                // Tries autolink first when a peer is known (avoids GMS picker wakeup-listener bugs), falling back to the picker.
                 else -> MenuEntry(Sym.LINK, stringResource(R.string.link_open)) {
                     host.close()
-                    Env.launch(Intent(Env.app, com.meridian11.books.bentobar.ui.LinkActivity::class.java))
+                    Link.autolink(quiet = false) {
+                        Env.launch(Intent(Env.app, com.meridian11.books.bentobar.ui.LinkActivity::class.java))
+                    }
                 }
             }
         }

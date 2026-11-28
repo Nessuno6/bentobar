@@ -17,27 +17,27 @@ class PaletteContrastTest {
     private class Pair(val name: String, val on: (Palette) -> Color, val ground: (Palette) -> Color, val light: Float, val dark: Float, val min: Float = Contrast.MIN)
 
     private val table = listOf(
-        Pair("ink on panel", { it.ink }, { it.panel }, 17.7f, 14.1f),
-        Pair("ink on surface", { it.ink }, { it.surface }, 16.3f, 15.9f),
-        Pair("ink on chrome", { it.ink }, { it.chrome }, 15.3f, 14.7f),
-        Pair("ink2 on panel", { it.ink2 }, { it.panel }, 8.8f, 9.1f),
-        Pair("ink2 on surface", { it.ink2 }, { it.surface }, 8.2f, 10.3f),
-        Pair("ink2 on chrome", { it.ink2 }, { it.chrome }, 7.6f, 9.5f),
-        Pair("ink2 on sunk", { it.ink2 }, { it.sunk }, 7.7f, 7.9f),
-        Pair("ink3 on panel", { it.ink3 }, { it.panel }, 5.9f, 6.4f),
-        Pair("ink3 on surface", { it.ink3 }, { it.surface }, 5.5f, 7.3f),
-        Pair("ink3 on sunk", { it.ink3 }, { it.sunk }, 5.1f, 5.6f),
+        Pair("ink on panel", { it.ink }, { it.panel }, 20.4f, 17.5f),
+        Pair("ink on surface", { it.ink }, { it.surface }, 18.8f, 20.4f),
+        Pair("ink on chrome", { it.ink }, { it.chrome }, 18.8f, 20.4f),
+        Pair("ink2 on panel", { it.ink2 }, { it.panel }, 8.2f, 8.9f),
+        Pair("ink2 on surface", { it.ink2 }, { it.surface }, 7.6f, 10.4f),
+        Pair("ink2 on chrome", { it.ink2 }, { it.chrome }, 7.6f, 10.4f),
+        Pair("ink2 on sunk", { it.ink2 }, { it.sunk }, 7.6f, 7.6f),
+        Pair("ink3 on panel", { it.ink3 }, { it.panel }, 5.8f, 7.1f),
+        Pair("ink3 on surface", { it.ink3 }, { it.surface }, 5.4f, 8.3f),
+        Pair("ink3 on sunk", { it.ink3 }, { it.sunk }, 5.4f, 6.1f),
         Pair("ink3 on soft", { it.ink3 }, { it.soft }, 4.9f, 5.0f),
-        Pair("accent on panel", { it.accent }, { it.panel }, 6.8f, 9.3f),
-        Pair("accent on surface", { it.accent }, { it.surface }, 6.3f, 10.5f),
-        Pair("accent on soft", { it.accent }, { it.soft }, 5.6f, 7.2f),
-        Pair("ink on soft", { it.ink }, { it.soft }, 14.6f, 10.8f),
-        Pair("on-primary on primary", { it.onPrimary }, { it.primary }, 11.5f, 9.2f),
-        Pair("danger on panel", { it.danger }, { it.panel }, 6.5f, 9.6f),
+        Pair("accent on panel", { it.accent }, { it.panel }, 6.7f, 10.2f),
+        Pair("accent on surface", { it.accent }, { it.surface }, 6.1f, 11.9f),
+        Pair("accent on soft", { it.accent }, { it.soft }, 5.6f, 7.1f),
+        Pair("ink on soft", { it.ink }, { it.soft }, 17.2f, 12.3f),
+        Pair("on-primary on primary", { it.onPrimary }, { it.primary }, 11.3f, 9.2f),
+        Pair("danger on panel", { it.danger }, { it.panel }, 6.4f, 10.5f),
         Pair("warn ink on warn ground", { it.warnInk }, { it.warnGround }, 7.9f, 9.1f),
-        Pair("warn ink on chrome", { it.warnInk }, { it.chrome }, 7.6f, 11.8f),
-        Pair("edge on panel", { it.edge }, { it.panel }, 3.6f, 4.1f, min = OUTLINE),
-        Pair("edge on surface", { it.edge }, { it.surface }, 3.3f, 4.6f, min = OUTLINE),
+        Pair("warn ink on chrome", { it.warnInk }, { it.chrome }, 8.0f, 14.4f),
+        Pair("edge on panel", { it.edge }, { it.panel }, 3.6f, 4.8f, min = OUTLINE),
+        Pair("edge on surface", { it.edge }, { it.surface }, 3.4f, 5.6f, min = OUTLINE),
         Pair("preview ink on the strip's lightest stop", { it.stripInk }, { p -> p.strip.maxBy { it.luminance() } }, 13.9f, 4.6f),
         // The table's dark figure for this pair, 5.1, is the stop between the two (#5B6F8A): the darkest gives more.
         Pair("preview ink on the strip's darkest stop", { it.stripInk }, { p -> p.strip.minBy { it.luminance() } }, 13.0f, 5.6f),
@@ -77,7 +77,7 @@ class PaletteContrastTest {
      * every one, in light and dark; with the keyboard in it the ring is the accent on the panel.
      */
     @Test fun theRedButtonHoldsAtRestUnderThePointerPressedAndWithTheKeyboard() {
-        val table = mapOf("light" to listOf(5.53f, 5.07f, 4.72f), "dark" to listOf(7.73f, 6.77f, 6.10f))
+        val table = mapOf("light" to listOf(5.41f, 4.96f, 4.62f), "dark" to listOf(8.56f, 7.51f, 6.84f))
         for ((theme, p) in listOf("light" to Palette.Light, "dark" to Palette.Dark)) {
             val rest = p.danger.copy(alpha = DANGER_VEIL).compositeOver(p.panel)
             val grounds = listOf("at rest" to rest, "under the pointer" to p.danger.copy(alpha = VEIL_HOVER).compositeOver(rest),

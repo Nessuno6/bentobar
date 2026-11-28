@@ -638,9 +638,23 @@ class DevicesRulesTest {
         val out = "device\tAA:BB:CC:DD:B9:56\t4\t74\t2\t0\t0\t0\ndevice\taa:bb:cc:dd:ac:fb\t2\t49\t3\t-1\t-1\t-1\nerror\tSecurityException"
         val list = DevicesRules.companions(out)
         assertEquals(DevicesRules.Companion(74, charging = true), list["AA:BB:CC:DD:B9:56"])
-        // Earbuds with their case known: its level comes along.
-        assertEquals(DevicesRules.Companion(60, charging = false, case = 72),
+        // Earbuds with their case known: its level and which earbuds are connected come along.
+        assertEquals(DevicesRules.Companion(60, charging = false, case = 72, left = 60, right = 58),
             DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t4\t60\t3\t60\t58\t72")["AA:BB:CC:DD:B9:56"])
+        assertEquals(DevicesRules.Ears.BOTH,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t60\t3\t60\t58\t72")["AA:BB:CC:DD:B9:56"]!!.ears)
+        assertEquals(DevicesRules.Ears.RIGHT,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t58\t3\t-1\t58\t72")["AA:BB:CC:DD:B9:56"]!!.ears)
+        assertEquals(DevicesRules.Ears.LEFT,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t60\t3\t60\t-1\t72")["AA:BB:CC:DD:B9:56"]!!.ears)
+        // When Samsung omits per-earbud levels (-1) but reports per-earbud statuses (3=discharging, 1=unknown):
+        assertEquals(DevicesRules.Ears.BOTH,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t50\t1\t-1\t-1\t-1\t3\t3\t1")["AA:BB:CC:DD:B9:56"]!!.ears)
+        assertEquals(DevicesRules.Ears.RIGHT,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t50\t1\t-1\t-1\t-1\t1\t3\t1")["AA:BB:CC:DD:B9:56"]!!.ears)
+        assertEquals(DevicesRules.Ears.LEFT,
+            DevicesRules.companions("device\tAA:BB:CC:DD:B9:56\t3\t50\t1\t-1\t-1\t-1\t3\t1\t1")["AA:BB:CC:DD:B9:56"]!!.ears)
+        assertNull(list["AA:BB:CC:DD:B9:56"]!!.ears)
         assertEquals(DevicesRules.Companion(49, charging = false), list["AA:BB:CC:DD:AC:FB"])
         assertEquals(2, list.size)
         // A watch on its charger: the bar shows the bolt; the device itself is said in the tooltip.
