@@ -78,8 +78,11 @@ class ManifestTest {
         assertTrue("the merged manifest is not where it was (a newer Android Gradle Plugin?): ${merged.path}", merged.isFile)
         val own = manifest.all("uses-permission").map { it.attr("name") }.toSet()
         // AndroidX adds one of the app's own making, for receivers registered in code that no other app may reach.
-        assertEquals(own + "${manifest.getAttribute("package").ifEmpty { BuildConfig.APPLICATION_ID }}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
-            xml(merged.path).all("uses-permission").map { it.attr("name") }.toSet())
+        // ML Kit GenAI Prompt adds AICore's BIND_SERVICE permission for on-device Gemini Nano inference.
+        assertEquals(own + setOf(
+            "${manifest.getAttribute("package").ifEmpty { BuildConfig.APPLICATION_ID }}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+            "com.google.android.apps.aicore.service.BIND_SERVICE",
+        ), xml(merged.path).all("uses-permission").map { it.attr("name") }.toSet())
     }
 
     @Test fun twoNotificationListenersEachItsOwnPromise() {

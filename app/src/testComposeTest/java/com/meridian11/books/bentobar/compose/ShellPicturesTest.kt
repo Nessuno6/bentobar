@@ -114,8 +114,8 @@ class ShellPicturesTest {
             val palette = if (isDark) Palette.Dark else Palette.Light
             val bitmap = picture("header-$width-${if (isDark) "dark" else "light"}${if (on) "" else "-off"}")
             assertEquals(width, bitmap.width)
-            // The caption's ground and the header's are one; the page's starts under the header (two rows below 760).
-            val header = CAPTION + if (width < 760) 52 + 44 else 52
+            // The caption's ground and the header's are one; the page's starts under the header (64dp compact toolbar below 760).
+            val header = CAPTION + if (width < 760) 64 else 52
             for (x in listOf(2, width / 2, width - 3)) {
                 assertColor("the caption's ground at $x", palette.chrome, bitmap, x, 2)
                 assertColor("the header's last line at $x", palette.chrome, bitmap, x, header - 1)

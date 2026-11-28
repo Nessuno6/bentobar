@@ -258,11 +258,10 @@ class ShellTest {
         shell(700)
         val status = bounds(str(R.string.status_live))
         val tabRow = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
-        assertTrue("the status line is under the tabs", status.top >= tabRow.bottom)
+        // One UI 9 narrow layout: compact top toolbar with status + switch, floating bottom navigation capsule with tabs.
+        assertTrue("the bottom navigation capsule is below the status line", tabRow.top >= status.bottom)
         val control = theSwitch().fetchSemanticsNode().boundsInRoot
-        assertTrue("the switch is in the status line's row", control.top < status.bottom && control.bottom > status.top && control.left >= status.right)
-        // The mark alone, which then carries the name.
-        rule.onNode(hasText(str(R.string.app_name))).assertDoesNotExist()
+        assertTrue("the switch is beside the status line", control.left >= status.right)
         rule.onNode(hasContentDescription(str(R.string.app_name))).assertExists()
         for (p in tabs) tab(p).assertExists()
         rule.onNode(hasText("NARROW 0", substring = true)).assertExists()

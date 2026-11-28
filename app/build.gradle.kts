@@ -90,6 +90,8 @@ dependencies {
     // Optional elevated reads without root via Shizuku (items/RootAccess + ShizukuService).
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    // On-device Gemini Nano via Android AICore (ML Kit GenAI Prompt API) for natural language search & item creation.
+    implementation(libs.mlkit.genai.prompt)
     testImplementation(libs.junit)
     // The Compose tests alone (see the build type): Robolectric hosts the composables on the JVM, ui-test drives them, and
     // ui-test-manifest declares the empty activity they are set into.

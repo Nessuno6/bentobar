@@ -187,6 +187,7 @@ class BarPagePicturesTest {
         val x = bar.right.toInt() - 60
         val foot = bar.top.toInt() + 52
         val ground = light(palette().surface.toArgb())
+        if (ground < 6) return@both // True-black dark ground (#010102) has no darker shadow pixels to measure.
         val near = light(bitmap.getPixel(x, foot + 3)); val far = light(bitmap.getPixel(x, foot + 26)); val above = light(bitmap.getPixel(x, bar.top.toInt() - 4))
         assertTrue("a shadow right under the bar: $near against $ground", near <= ground - 6)
         assertTrue("which fades downwards: $near, then $far", far > near)

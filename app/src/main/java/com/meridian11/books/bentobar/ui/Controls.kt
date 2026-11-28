@@ -706,7 +706,7 @@ fun Segment(parts: List<SegmentPart>, chosen: Int, onChoose: (Int) -> Unit, modi
  */
 @Composable
 fun FilterField(text: String, onText: (String) -> Unit, label: String, modifier: Modifier = Modifier, focus: FocusRequester = remember { FocusRequester() },
-    find: List<String> = emptyList(), clear: List<String> = emptyList(), held: Boolean = false, ends: Boolean = false) {
+    find: List<String> = emptyList(), clear: List<String> = emptyList(), held: Boolean = false, ends: Boolean = false, onSubmit: (() -> Unit)? = null) {
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -718,10 +718,17 @@ fun FilterField(text: String, onText: (String) -> Unit, label: String, modifier:
             .states(interaction, ground = false)
             .background(c.sunk, RoundedCornerShape(Radius.medium))
             .focusRequester(focus)
-            .onPreviewKeyEvent { !held && it.type == KeyEventType.KeyDown && it.key == Key.Escape && text.isNotEmpty() && run { onText(""); true } }
+            .onPreviewKeyEvent {
+                when {
+                    !held && it.type == KeyEventType.KeyDown && it.key == Key.Escape && text.isNotEmpty() -> { onText(""); true }
+                    !held && it.type == KeyEventType.KeyDown && (it.key == Key.Enter || it.key == Key.NumPadEnter) && onSubmit != null && text.isNotBlank() -> { onSubmit(); true }
+                    else -> false
+                }
+            }
             .semantics { contentDescription = label },
         textStyle = Bento.type.body.copy(color = c.ink), singleLine = true, cursorBrush = SolidColor(c.accent), interactionSource = interaction,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { if (text.isNotBlank()) onSubmit?.invoke() }, onDone = { if (text.isNotBlank()) onSubmit?.invoke() }),
         decorationBox = { inner ->
             Row(Modifier.padding(start = Space.m, end = Space.s), verticalAlignment = Alignment.CenterVertically) {
                 SymIcon(Sym.SEARCH, size = 16.sp, color = c.ink3)

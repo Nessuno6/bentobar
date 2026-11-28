@@ -345,6 +345,24 @@ internal class BarEdit(private val res: Resources, side: MutableState<PanelSide>
         if (Undo.note(before, added = id)) moved(id, focus = false)
     }
 
+    /** Adds one configured item proposed by on-device Gemini Nano; Undo takes it back in one step. */
+    fun addSpec(spec: com.meridian11.books.bentobar.data.NanoItemSpec) {
+        said = null
+        val before = Store.config.value
+        val id = Store.addSpec(spec, target())
+        if (Undo.note(before, added = id)) moved(id, focus = false)
+    }
+
+    /** Adds several configured items proposed by on-device Gemini Nano in one step (one Undo takes them all back). */
+    fun addSpecs(specs: List<com.meridian11.books.bentobar.data.NanoItemSpec>) {
+        if (specs.isEmpty()) return
+        said = null
+        val before = Store.config.value
+        val ids = Store.addSpecs(specs, target())
+        val first = ids.firstOrNull() ?: return
+        if (Undo.note(before, added = first)) moved(first, focus = false)
+    }
+
     fun always(id: String) = change(id) { it.show(id) }
 
     /** Visibility's second part: "Only when active" by default, "Behind ‹" with the arrow. */

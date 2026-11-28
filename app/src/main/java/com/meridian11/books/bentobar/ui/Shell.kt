@@ -233,7 +233,7 @@ private fun Header(narrow: Boolean, page: Page, onPage: (Page) -> Unit, running:
             Spacer(Modifier.width(Space.m))
             Control(page, running, enabled, onEnabled, onTurnOn)
         }
-    } else Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
+    } else Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
         Mark(null)
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
@@ -256,13 +256,14 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
     val elevation = if (c.dark) 0.dp else 4.dp
     Row(
         modifier
-            .widthIn(max = 430.dp)
-            .height(56.dp)
+            .widthIn(max = 430.dp.ofText())
+            .heightIn(min = 56.dp)
             .shadow(elevation, CircleShape, clip = false)
             .clip(CircleShape)
             .background(glass, CircleShape)
             .border(1.dp, rim, CircleShape)
-            .padding(horizontal = 4.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 4.dp, vertical = 4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -279,12 +280,12 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
             Box(
                 Modifier
                     .recoil(interaction, 0.96f)
-                    .widthIn(min = 64.dp, max = 96.dp)
-                    .height(48.dp)
+                    .widthIn(min = 64.dp)
+                    .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (chosen) selectedBg else Color.Transparent, CircleShape)
                     .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {

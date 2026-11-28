@@ -132,6 +132,27 @@ object Store {
         return id
     }
 
+    /** Adds a validated [NanoItemSpec] in [fallbackArea] or the layout's [home area][homeArea] when the spec names none. */
+    fun addSpec(spec: NanoItemSpec, fallbackArea: Position? = null): String {
+        val id = newId()
+        update { c -> c.copy(items = c.items.added(spec.toItemConfig(id, spec.area ?: fallbackArea ?: c.homeArea()))) }
+        return id
+    }
+
+    /** Adds several validated [NanoItemSpec]s in one layout update, returning their new ids in order. */
+    fun addSpecs(specs: List<NanoItemSpec>, fallbackArea: Position? = null): List<String> {
+        if (specs.isEmpty()) return emptyList()
+        val ids = specs.map { newId() }
+        update { c ->
+            var items = c.items
+            specs.forEachIndexed { i, spec ->
+                items = items.added(spec.toItemConfig(ids[i], spec.area ?: fallbackArea ?: c.homeArea()))
+            }
+            c.copy(items = items)
+        }
+        return ids
+    }
+
     /**
      * The list with [new] in it. A Shown item goes at the left of its area, where a new item is easy to spot, but after
      * the Next meeting item, which stays at the far left: its width changes most, and at the area's outer edge that moves

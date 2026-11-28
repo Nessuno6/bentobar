@@ -1,6 +1,7 @@
 package com.meridian11.books.bentobar.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,9 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,9 +49,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.meridian11.books.bentobar.R
+import com.meridian11.books.bentobar.ai.NanoAvailability
+import com.meridian11.books.bentobar.ai.NanoClient
+import com.meridian11.books.bentobar.ai.NanoDownloadEvent
+import com.meridian11.books.bentobar.ai.NanoQueryOutcome
 import com.meridian11.books.bentobar.data.BarConfig
 import com.meridian11.books.bentobar.data.HiddenMode
 import com.meridian11.books.bentobar.data.ItemConfig
+import com.meridian11.books.bentobar.data.NanoCatalogEntry
+import com.meridian11.books.bentobar.data.NanoItemSpec
+import com.meridian11.books.bentobar.data.NanoResult
 import com.meridian11.books.bentobar.data.Part
 import com.meridian11.books.bentobar.data.Position
 import com.meridian11.books.bentobar.data.fresh
@@ -59,6 +69,7 @@ import com.meridian11.books.bentobar.items.ItemType
 import com.meridian11.books.bentobar.items.Items
 import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** A type in the library; [inBar] while the bar has an item of it. */
@@ -120,17 +131,90 @@ internal fun Library(cfg: BarConfig, edit: BarEdit, lanes: Lanes, reorder: Reord
     // What the + just added, while its note stands.
     val added = Undo.added(Undo.noted(kept, over), cfg)
     val shelves = remember(cfg, res) { shelvesOf(cfg, { res.getString(it.titleRes) }, { res.getString(it.blurbRes) }) }
+    val catalog = remember(shelves) {
+        shelves.map { NanoCatalogEntry(it.type.type, it.name, it.blurb, it.type.canBeActive, it.type.iconOnly) }
+    }
     val query = edit.filter
     val shown = remember(shelves, query) { shelves.matching(query) }
     val scroll = rememberScrollState()
     val field = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+
+    // On-device Gemini Nano (AICore): natural-language search and configured item creation.
+    val nano = remember { NanoClient() }
+    DisposableEffect(nano) { onDispose { nano.close() } }
+    var nanoStatus by remember { mutableStateOf(NanoAvailability.CHECKING) }
+    LaunchedEffect(nano) { nanoStatus = nano.checkAvailability() }
+    var nanoBusy by remember { mutableStateOf(false) }
+    var nanoDownloadMb by remember { mutableStateOf<Int?>(null) }
+    var nanoResult by remember { mutableStateOf<NanoResult?>(null) }
+    var nanoForQuery by remember { mutableStateOf("") }
+    var nanoError by remember { mutableStateOf(false) }
+    var nanoJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(query) {
+        scroll.scrollTo(0)
+        if (query != nanoForQuery) {
+            nanoJob?.cancel()
+            nanoBusy = false
+            nanoResult = null
+            nanoError = false
+        }
+    }
+
+    fun askNano() {
+        val q = query.trim()
+        if (q.isEmpty() || nanoStatus != NanoAvailability.AVAILABLE) return
+        nanoJob?.cancel()
+        nanoBusy = true
+        nanoError = false
+        nanoForQuery = query
+        nanoJob = scope.launch {
+            when (val outcome = nano.ask(q, catalog)) {
+                is NanoQueryOutcome.Ok -> {
+                    nanoResult = outcome.result
+                    nanoError = false
+                }
+                is NanoQueryOutcome.Failed -> {
+                    nanoResult = null
+                    nanoError = true
+                }
+            }
+            nanoBusy = false
+        }
+    }
+
+    fun downloadNano() {
+        if (nanoStatus != NanoAvailability.DOWNLOADABLE) return
+        nanoStatus = NanoAvailability.DOWNLOADING
+        nanoDownloadMb = null
+        nanoError = false
+        scope.launch {
+            nano.download().collect { ev ->
+                when (ev) {
+                    NanoDownloadEvent.Started -> nanoDownloadMb = 0
+                    is NanoDownloadEvent.Progress -> nanoDownloadMb = ev.downloadedMb
+                    NanoDownloadEvent.Completed -> {
+                        nanoDownloadMb = null
+                        nanoStatus = NanoAvailability.AVAILABLE
+                        if (query.isNotBlank()) askNano()
+                    }
+                    is NanoDownloadEvent.Failed -> {
+                        nanoDownloadMb = null
+                        nanoStatus = NanoAvailability.DOWNLOADABLE
+                        nanoError = true
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(edit.focusFilter) {
         if (!edit.focusFilter) return@LaunchedEffect
         withFrameNanos { }
         runCatching { field.requestFocus() }
         edit.focusFilter = false
     }
-    LaunchedEffect(query) { scroll.scrollTo(0) }
     // Where a + adds, said only while there is a choice.
     val to = if (lanes.several) edit.addTo ?: cfg.homeArea() else null
     val toName = to?.let { stringResource(areaRes(it)) }
@@ -140,9 +224,52 @@ internal fun Library(cfg: BarConfig, edit: BarEdit, lanes: Lanes, reorder: Reord
         repeat(3) { withFrameNanos { } }
         if (edit.seek == seek) edit.seek = null
     }
+    val filterLabel = stringResource(if (nanoStatus == NanoAvailability.AVAILABLE) R.string.nano_filter_hint else R.string.library_filter)
+    val nanoMatchedShelves = remember(shelves, nanoResult) {
+        val ids = nanoResult?.matches.orEmpty()
+        if (ids.isEmpty()) emptyList() else ids.mapNotNull { id -> shelves.firstOrNull { it.type.type == id } }
+    }
+    val nanoMatchedIds = remember(nanoMatchedShelves) { nanoMatchedShelves.mapTo(HashSet()) { it.type.type } }
+
     Column(modifier.fillMaxSize().padding(start = Space.l, top = 14.dp, end = 6.dp).testTag("library")) {
-        FilterField(edit.filter, { edit.filter = it }, stringResource(R.string.library_filter), Modifier.padding(end = 10.dp).testTag("filter"), field,
-            find = BarKeys.FIND.caps(res), clear = BarKeys.ESC.caps(res), held = reorder.busy, ends = selected)
+        FilterField(edit.filter, { edit.filter = it }, filterLabel, Modifier.padding(end = 10.dp).testTag("filter"), field,
+            find = BarKeys.FIND.caps(res), clear = BarKeys.ESC.caps(res), held = reorder.busy, ends = selected,
+            onSubmit = if (nanoStatus == NanoAvailability.AVAILABLE) ::askNano else null)
+        if (query.isNotBlank() && nanoStatus != NanoAvailability.UNAVAILABLE && nanoStatus != NanoAvailability.CHECKING) {
+            Row(Modifier.fillMaxWidth().padding(top = Space.s, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                when (nanoStatus) {
+                    NanoAvailability.AVAILABLE -> BentoButton(
+                        text = stringResource(if (nanoBusy) R.string.nano_asking else R.string.nano_ask),
+                        onClick = ::askNano,
+                        modifier = Modifier.testTag("nano-ask"),
+                        kind = if (shown.isEmpty()) ButtonKind.FILLED else ButtonKind.TONAL,
+                        icon = Sym.AUTO_AWESOME,
+                        enabled = !nanoBusy,
+                    )
+                    NanoAvailability.DOWNLOADABLE -> BentoButton(
+                        text = stringResource(R.string.nano_download),
+                        onClick = ::downloadNano,
+                        modifier = Modifier.testTag("nano-download"),
+                        kind = ButtonKind.TONAL,
+                        icon = Sym.DOWNLOADING,
+                    )
+                    NanoAvailability.DOWNLOADING -> Text(
+                        text = nanoDownloadMb?.let { stringResource(R.string.nano_downloading_progress, it) } ?: stringResource(R.string.nano_downloading),
+                        modifier = Modifier.padding(start = Space.xs).testTag("nano-downloading"),
+                        style = Bento.type.help,
+                        color = c.ink2,
+                    )
+                    else -> Unit
+                }
+            }
+        }
+        if (nanoError) {
+            Text(stringResource(R.string.nano_failed), Modifier.padding(start = Space.xs, top = Space.s, end = 10.dp).testTag("nano-error"),
+                style = Bento.type.help, color = c.ink3)
+        } else if (nanoResult?.isEmpty == true) {
+            Text(stringResource(R.string.nano_no_match), Modifier.padding(start = Space.xs, top = Space.s, end = 10.dp).testTag("nano-empty"),
+                style = Bento.type.help, color = c.ink3)
+        }
         if (query.isNotBlank()) Text(pluralStringResource(R.plurals.add_filter_count, shown.size, shown.size, shelves.size),
             Modifier.padding(start = Space.xs, top = 10.dp, end = Space.xs).semantics { liveRegion = LiveRegionMode.Polite }.testTag("filter-count"),
             style = Bento.type.help, color = c.ink3)
@@ -157,13 +284,67 @@ internal fun Library(cfg: BarConfig, edit: BarEdit, lanes: Lanes, reorder: Reord
         // That row is pinned and has its edge: the list scrolls under a line.
         if (to != null) Box(Modifier.padding(top = 10.dp, end = 10.dp).fillMaxWidth().height(1.dp).background(c.line).testTag("library-edge"))
         Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { reorder.libraryView = it }.scrollThumb(scroll, c.thumb).verticalScroll(scroll).padding(end = 10.dp, bottom = Space.m)) {
+            val specs = nanoResult?.create.orEmpty()
+            if (specs.isNotEmpty()) {
+                NanoCreateCard(specs, edit, Modifier.padding(top = Space.m, bottom = Space.s))
+            }
+            if (nanoMatchedShelves.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(start = Space.xs, top = Space.m, bottom = Space.xs).testTag("group:NANO"), verticalAlignment = Alignment.CenterVertically) {
+                    SymIcon(Sym.AUTO_AWESOME, size = 14.sp, color = c.accent)
+                    Spacer(Modifier.width(Space.xs))
+                    Text(stringResource(R.string.nano_matches_heading), Modifier.semantics { heading() },
+                        style = Bento.type.help.copy(fontWeight = FontWeight.SemiBold), color = c.accent)
+                }
+                nanoMatchedShelves.forEach { shelf ->
+                    key("nano:${shelf.type.type}") { TypeRow(shelf, cfg, added?.takeIf { it.type == shelf.type.type }, edit, toName, reorder) }
+                }
+            }
             ItemGroup.entries.forEach { group ->
-                val here = shown.filter { it.type.group == group }
+                val here = shown.filter { it.type.group == group && it.type.type !in nanoMatchedIds }
                 if (here.isEmpty()) return@forEach
                 key(group) { GroupHead(group) }
                 here.forEach { shelf ->
                     key(shelf.type.type) { TypeRow(shelf, cfg, added?.takeIf { it.type == shelf.type.type }, edit, toName, reorder) }
                 }
+            }
+        }
+    }
+}
+
+/** One UI rounded card presenting configured bar items proposed by on-device Gemini Nano. */
+@Composable
+private fun NanoCreateCard(specs: List<NanoItemSpec>, edit: BarEdit, modifier: Modifier = Modifier) {
+    val c = Bento.colors
+    val res = LocalResources.current
+    Column(modifier.fillMaxWidth().background(c.sunk, RoundedCornerShape(Radius.large)).padding(Space.m).testTag("nano-create-card")) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SymIcon(Sym.AUTO_AWESOME, size = 16.sp, color = c.accent)
+                Spacer(Modifier.width(Space.s))
+                Text(stringResource(R.string.nano_create_heading), style = Bento.type.strong, color = c.ink)
+            }
+            if (specs.size > 1) {
+                BentoButton(stringResource(R.string.nano_create_add_all, specs.size), { edit.addSpecs(specs) },
+                    Modifier.testTag("nano-add-all"), kind = ButtonKind.FILLED)
+            }
+        }
+        Spacer(Modifier.height(Space.s))
+        specs.forEachIndexed { index, spec ->
+            val type = Items.of(spec.type) ?: return@forEachIndexed
+            val chips = remember(spec, res) { spec.detailChips { res.getString(areaRes(it)) } }
+            if (index > 0) Box(Modifier.fillMaxWidth().padding(vertical = Space.s).height(1.dp).background(c.line))
+            Row(Modifier.fillMaxWidth().testTag("nano-spec:${spec.type}"), verticalAlignment = Alignment.CenterVertically) {
+                SymIcon(type.icon, size = 18.sp, color = c.ink2)
+                Spacer(Modifier.width(Space.m))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(type.titleRes), style = Bento.type.label, color = c.ink, maxLines = lines(), overflow = TextOverflow.Ellipsis)
+                    if (chips.isNotEmpty()) {
+                        Text(chips.joinToString(" · "), style = Bento.type.help, color = c.ink2, maxLines = lines(2), overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.width(Space.s))
+                BentoButton(stringResource(R.string.nano_create_add), { edit.addSpec(spec) },
+                    Modifier.testTag("nano-add:${spec.type}"), kind = if (specs.size == 1) ButtonKind.FILLED else ButtonKind.TONAL)
             }
         }
     }
