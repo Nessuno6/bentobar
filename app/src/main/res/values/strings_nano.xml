@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nano_ask">Ask Gemini Nano</string>
+    <string name="nano_asking">Thinking on device…</string>
+    <string name="nano_download">Download Gemini Nano</string>
+    <string name="nano_downloading">Downloading Gemini Nano…</string>
+    <string name="nano_downloading_progress">Downloading Gemini Nano (%1$d MB)…</string>
+    <string name="nano_create_heading">Ready to add</string>
+    <string name="nano_create_add">Add</string>
+    <string name="nano_create_add_all">Add all (%1$d)</string>
+    <string name="nano_matches_heading">Matched on device</string>
+    <string name="nano_no_match">Gemini Nano found no matching items for that request.</string>
+    <string name="nano_failed">Could not run Gemini Nano right now.</string>
+    <string name="nano_filter_hint">Filter or describe what to add</string>
+</resources>
