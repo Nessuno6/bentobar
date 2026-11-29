@@ -104,4 +104,16 @@ class DeviceLinkRulesTest {
         // Past the retry cap, gives up until the user or a fresh scan starts again.
         assertNull(DeviceLinkRules.relistenDelayMs(consecutiveCloses = DeviceLinkRules.RELISTEN_MAX_ATTEMPTS + 1, sinceLastMs = 0))
     }
+
+    @Test fun bluetoothAudioThrottlesSendsAndDefersQuietScans() {
+        assertEquals(DeviceLinkRules.EVERY_MS, DeviceLinkRules.sendEveryMs(btAudioActive = false))
+        assertEquals(DeviceLinkRules.AUDIO_EVERY_MS, DeviceLinkRules.sendEveryMs(btAudioActive = true))
+        org.junit.Assert.assertTrue(DeviceLinkRules.canQuietScan(btAudioActive = false))
+        org.junit.Assert.assertFalse(DeviceLinkRules.canQuietScan(btAudioActive = true))
+        assertEquals(DeviceLinkRules.FOLLOW_MS, DeviceLinkRules.scanBackoffMs(0))
+        assertEquals(DeviceLinkRules.FOLLOW_MS * 2, DeviceLinkRules.scanBackoffMs(1))
+        assertEquals(DeviceLinkRules.FOLLOW_MS * 4, DeviceLinkRules.scanBackoffMs(2))
+        assertEquals(DeviceLinkRules.FOLLOW_MAX_MS, DeviceLinkRules.scanBackoffMs(3))
+        assertEquals(DeviceLinkRules.FOLLOW_MAX_MS, DeviceLinkRules.scanBackoffMs(10))
+    }
 }

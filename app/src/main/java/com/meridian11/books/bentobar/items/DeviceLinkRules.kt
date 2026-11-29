@@ -29,6 +29,8 @@ object DeviceLinkRules {
 
     /** A message is sent this often while linked, and at once on linking. */
     const val EVERY_MS = 30_000L
+    /** Slower send cadence while Bluetooth media audio (A2DP/LE Audio) is actively streaming, to avoid radio contention. */
+    const val AUDIO_EVERY_MS = 90_000L
     /** A status older than this is not shown: the other side stopped sending (long enough to survive Doze delays). */
     const val STALE_MS = 10 * EVERY_MS
     /** How long an outbound or incoming link waits to settle before giving up so the menu does not stay stuck. */
@@ -66,6 +68,20 @@ object DeviceLinkRules {
 
     /** While not linked, Device batteries looks this often for the device last linked, to link back to it (`Link.follow`). */
     const val FOLLOW_MS = 120_000L
+    /** Upper cap for exponential backoff between quiet background rediscovery scans. */
+    const val FOLLOW_MAX_MS = 900_000L
+
+    /** Send cadence while linked: slower during active Bluetooth media playback so Nearby doesn't contend with A2DP/LE Audio. */
+    fun sendEveryMs(btAudioActive: Boolean): Long = if (btAudioActive) AUDIO_EVERY_MS else EVERY_MS
+
+    /** Quiet background BLE discovery is deferred while Bluetooth media audio is actively streaming. */
+    fun canQuietScan(btAudioActive: Boolean): Boolean = !btAudioActive
+
+    /** Exponential backoff between consecutive quiet rediscovery scans (2 min -> 4 min -> 8 min -> 15 min cap). */
+    fun scanBackoffMs(failedScans: Int): Long {
+        val shift = failedScans.coerceIn(0, 4)
+        return (FOLLOW_MS * (1L shl shift)).coerceAtMost(FOLLOW_MAX_MS)
+    }
 
     /** What a side sends as it unlinks, so that the other stops sending until it is asked again (`Link.unlink`). */
     const val BYE = "bentobar-link bye"

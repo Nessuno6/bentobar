@@ -66,6 +66,8 @@ object Link {
     private var relistenedAt = 0L
     /** Consecutive closes since the last message heard from the peer; caps passive relisten retries. */
     private var consecutiveCloses = 0
+    /** Consecutive quiet discovery scans that did not find the peer; drives exponential scan backoff. */
+    private var failedScans = 0
     /** Whether this side explicitly initiated the current link (only the initiator re-opens after AWDL/Quick Share). */
     private var initiator = false
     /** Messages sent and heard, for the log. */
@@ -162,6 +164,19 @@ object Link {
     private fun upInterfaces(): List<String> = runCatching {
         java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { runCatching { it.isUp }.getOrDefault(false) }.map { it.name }
     }.getOrDefault(emptyList())
+
+    /** True while media audio is actively streaming over Bluetooth (A2DP or LE Audio). */
+    private fun btAudioStreaming(): Boolean = runCatching {
+        val am = Env.app.getSystemService(android.media.AudioManager::class.java) ?: return false
+        if (!am.isMusicActive) return false
+        am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { d ->
+            d.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                d.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                d.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER ||
+                d.type == android.media.AudioDeviceInfo.TYPE_BLE_BROADCAST ||
+                d.type == android.media.AudioDeviceInfo.TYPE_HEARING_AID
+        }
+    }.getOrDefault(false)
 
     private fun awdlUp() = DeviceLinkRules.awdl(upInterfaces())
 
@@ -286,6 +301,7 @@ object Link {
         back?.takeIf { it !== reverse }?.let { old -> runCatching { old.closeFuture() } }
         connection = c
         back = reverse
+        failedScans = 0
         linkedAt = SystemClock.elapsedRealtime()
         // Keep the last fresh status across brief GMS reconnects so the bar and widget don't blink out.
         if (SystemClock.elapsedRealtime() - statusAt > DeviceLinkRules.STALE_MS) status = null
@@ -358,7 +374,8 @@ object Link {
      */
     fun follow(now: Long) {
         if (listening || connecting || unlinked || peerLeft || yielded || busy) return
-        if (followedAt != 0L && now - followedAt < DeviceLinkRules.FOLLOW_MS) return
+        if (!DeviceLinkRules.canQuietScan(btAudioStreaming())) return
+        if (followedAt != 0L && now - followedAt < DeviceLinkRules.scanBackoffMs(failedScans)) return
         followedAt = now
         if (known == null && opened == null) {
             // The kept name is read off the main thread once, then follow runs with it (works even without DevicesItem ticking).
@@ -372,7 +389,7 @@ object Link {
     private const val KEPT = "link"
     private const val PEER_NAME = "peer"
     /** How long [autolink] looks for the last device before it gives up. */
-    private const val FIND_MS = 10_000L
+    private const val FIND_MS = 6_000L
 
     /** The name of the device last linked, kept across restarts; null if none ever was. Read from its file once. */
     private fun lastPeer(): String? = known ?: runCatching { com.meridian11.books.bentobar.data.Kept.own(KEPT).read(PEER_NAME)?.text }
@@ -390,8 +407,9 @@ object Link {
      */
     fun autolink(quiet: Boolean = false, onMissing: () -> Unit) {
         if (active || connecting) return
+        if (quiet && !DeviceLinkRules.canQuietScan(btAudioStreaming())) return onMissing()
         if (relink(quiet)) return
-        if (!quiet) unlinked = false
+        if (!quiet) { unlinked = false; failedScans = 0 }
         val name = lastPeer() ?: return onMissing()
         // The scan asks for Nearby devices (BLUETOOTH_SCAN), which the picker's first use asks the user for (LinkActivity).
         if (!canScan()) return onMissing()
@@ -405,6 +423,7 @@ object Link {
             if (settled) return@Runnable
             settled = true
             runCatching { client.stopDiscovery() }
+            if (quiet) failedScans++
             if (id == attempt) { connecting = false; changed() }
             if (!quiet) android.util.Log.i(TAG, "autolink: last device not found")
             onMissing()
@@ -416,6 +435,7 @@ object Link {
                 main.post {
                     if (settled) return@post
                     settled = true
+                    failedScans = 0
                     main.removeCallbacks(giveUp)
                     runCatching { client.stopDiscovery() }
                     if (id != attempt) return@post // unlinked meanwhile
@@ -487,11 +507,15 @@ object Link {
     /** Background self-healing: even when this device's screen is off (bar hidden, so [follow] isn't ticked), rediscover the peer. */
     private val reconnectWatch = Runnable {
         if (!listening && !connecting && !unlinked && !peerLeft && !yielded && !busy) {
-            autolink(quiet = true) { scheduleReconnect() }
+            if (!DeviceLinkRules.canQuietScan(btAudioStreaming())) {
+                scheduleReconnect(DeviceLinkRules.FOLLOW_MS)
+            } else {
+                autolink(quiet = true) { scheduleReconnect(DeviceLinkRules.scanBackoffMs(failedScans)) }
+            }
         }
     }
 
-    private fun scheduleReconnect(delayMs: Long = DeviceLinkRules.FOLLOW_MS) {
+    private fun scheduleReconnect(delayMs: Long = DeviceLinkRules.scanBackoffMs(failedScans)) {
         if (unlinked || peerLeft || yielded) return
         main.removeCallbacks(reconnectWatch)
         main.postDelayed(reconnectWatch, delayMs)
@@ -505,8 +529,14 @@ object Link {
             // whose channels then hear nothing while it still counts as linked, and so never looks again: a link that
             // stays quiet is dropped, and [follow] finds the device anew with a fresh scan.
             val now = SystemClock.elapsedRealtime()
-            if (!active) { main.postDelayed(this, DeviceLinkRules.EVERY_MS); return } // listening only: nothing to send
+            val btAudio = btAudioStreaming()
+            if (!active) { main.postDelayed(this, DeviceLinkRules.sendEveryMs(btAudio)); return } // listening only: nothing to send
             if (DeviceLinkRules.quiet(now, linkedAt, statusAt)) {
+                if (!DeviceLinkRules.canQuietScan(btAudio)) {
+                    // Defer Nearby rediscovery/relisten bursts while Bluetooth media audio is streaming.
+                    main.postDelayed(this, DeviceLinkRules.AUDIO_EVERY_MS)
+                    return
+                }
                 val participant = opened
                 if (!requiet && participant != null) {
                     // First registered again passively on the same device (never openConnection, to avoid waking the peer).
@@ -533,7 +563,7 @@ object Link {
                     main.post { onSendFailed(c) }
                 } ?: run { sends++; if (sends == 1 || sends % 10 == 0) android.util.Log.i(TAG, "sent $sends") }
             }
-            main.postDelayed(this, DeviceLinkRules.EVERY_MS)
+            main.postDelayed(this, DeviceLinkRules.sendEveryMs(btAudio))
         }
     }
 
@@ -598,6 +628,11 @@ object Link {
         // the same device with exponential backoff and a retry cap so a closed/absent peer never spins in a loop.
         val participant = opened
         if (participant != null && !yielded && !unlinked && !peerLeft) {
+            if (!DeviceLinkRules.canQuietScan(btAudioStreaming())) {
+                scheduleReconnect(DeviceLinkRules.FOLLOW_MS)
+                changed()
+                return
+            }
             val now = SystemClock.elapsedRealtime()
             consecutiveCloses++
             val wait = DeviceLinkRules.relistenDelayMs(consecutiveCloses, now - relistenedAt)
@@ -608,7 +643,12 @@ object Link {
             } else {
                 relistenedAt = now + wait
                 main.postDelayed({
-                    if (!listening && !connecting && !yielded && !unlinked && !peerLeft && opened === participant) start(participant, notifyFailure = false, accepting = true)
+                    if (!listening && !connecting && !yielded && !unlinked && !peerLeft && opened === participant &&
+                        DeviceLinkRules.canQuietScan(btAudioStreaming())) {
+                        start(participant, notifyFailure = false, accepting = true)
+                    } else if (!listening && !connecting && !yielded && !unlinked && !peerLeft) {
+                        scheduleReconnect(DeviceLinkRules.FOLLOW_MS)
+                    }
                 }, wait)
             }
         } else if (!yielded && !unlinked && !peerLeft) {
@@ -629,6 +669,10 @@ object Link {
         val wait = if (consecutiveCloses <= 2) 3_000L else DeviceLinkRules.relistenDelayMs(consecutiveCloses, now - relistenedAt)
         drop()
         opened = null
+        if (!DeviceLinkRules.canQuietScan(btAudioStreaming())) {
+            scheduleReconnect(DeviceLinkRules.FOLLOW_MS)
+            return
+        }
         if (wait == null) {
             android.util.Log.i(TAG, "send failed: stopping rediscovery after $consecutiveCloses failures")
             scheduleReconnect()
