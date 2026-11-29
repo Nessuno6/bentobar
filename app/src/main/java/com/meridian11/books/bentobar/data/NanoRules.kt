@@ -129,6 +129,39 @@ object NanoRules {
         append(" -> ")
     }
 
+    /** Ultra-compact fallback prompt used if AICore reports REQUEST_TOO_LARGE on a device with a smaller context window. */
+    fun minimalPrompt(
+        query: String,
+        catalog: List<NanoCatalogEntry>,
+        now: LocalDateTime = LocalDateTime.now(),
+    ): String = buildString {
+        appendLine("Now: ${now.format(dateTimeFmt)}.")
+        append("Types: ")
+        appendLine(catalog.joinToString(",") { it.type })
+        appendLine("Return ONLY JSON: {\"matches\":[ids],\"create\":[{\"type\":id,\"area\":\"left|middle|right\",\"options\":{}}]}.")
+        append("User: ")
+        append(query.trim())
+        append(" -> ")
+    }
+
+    /** Multi-word local keyword matcher so natural-language sentences still match relevant items while typing. */
+    fun quickMatchTypes(query: String, catalog: List<NanoCatalogEntry>, limit: Int = 6): List<String> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return emptyList()
+        val stop = setOf("a", "an", "the", "to", "in", "on", "of", "for", "my", "me", "and", "or", "add", "put", "show", "create", "set", "make", "bar", "item", "with")
+        val tokens = q.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 && it !in stop }
+        return catalog.mapNotNull { entry ->
+            val hay = "${entry.type} ${entry.name} ${entry.blurb}".lowercase()
+            val score = when {
+                entry.name.lowercase().contains(q) || entry.type == q -> 100
+                hay.contains(q) -> 60
+                tokens.isNotEmpty() -> tokens.count { hay.contains(it) } * 20
+                else -> 0
+            }
+            if (score > 0) entry.type to score else null
+        }.sortedByDescending { it.second }.take(limit).map { it.first }
+    }
+
     /**
      * Parses raw model text into a validated [NanoResult].
      * Never throws; invalid JSON, unknown types, or out-of-range options are safely ignored.

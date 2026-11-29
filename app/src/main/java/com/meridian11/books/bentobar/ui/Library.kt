@@ -144,8 +144,7 @@ internal fun Library(cfg: BarConfig, edit: BarEdit, lanes: Lanes, reorder: Reord
     val scope = rememberCoroutineScope()
 
     // On-device Gemini Nano (AICore): toggled in the panel to ask to build items.
-    val nano = remember { NanoClient() }
-    DisposableEffect(nano) { onDispose { nano.close() } }
+    val nano = NanoClient.shared
     var nanoStatus by remember { mutableStateOf(NanoAvailability.CHECKING) }
     LaunchedEffect(nano) { nanoStatus = nano.checkAvailability() }
     var nanoBuildOn by remember { mutableStateOf(false) }

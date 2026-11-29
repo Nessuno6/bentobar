@@ -49,12 +49,15 @@ import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.ai.NanoAvailability
 import com.meridian11.books.bentobar.ai.NanoClient
 import com.meridian11.books.bentobar.ai.NanoDownloadEvent
+import com.meridian11.books.bentobar.ai.NanoErrorReason
 import com.meridian11.books.bentobar.ai.NanoQueryOutcome
 import com.meridian11.books.bentobar.data.ItemConfig
 import com.meridian11.books.bentobar.data.NanoCatalogEntry
 import com.meridian11.books.bentobar.data.NanoResult
+import com.meridian11.books.bentobar.data.NanoRules
 import com.meridian11.books.bentobar.data.Position
 import com.meridian11.books.bentobar.data.Store
+import com.meridian11.books.bentobar.ui.MainActivity
 import com.meridian11.books.bentobar.ui.MenuCard
 import com.meridian11.books.bentobar.ui.MenuDivider
 import com.meridian11.books.bentobar.ui.MenuEntry
@@ -96,8 +99,7 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
     val res = LocalResources.current
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    val nano = remember { NanoClient() }
-    DisposableEffect(nano) { onDispose { nano.close() } }
+    val nano = NanoClient.shared
 
     val catalog = remember(res) {
         Items.all
@@ -121,17 +123,13 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
     var busy by remember { mutableStateOf(false) }
     var downloadMb by remember { mutableStateOf<Int?>(null) }
     var result by remember { mutableStateOf<NanoResult?>(null) }
-    var error by remember { mutableStateOf(false) }
+    var errorRes by remember { mutableStateOf<Int?>(null) }
     var addedNote by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    // Fast deterministic keyword matches as the user types.
+    // Fast deterministic multi-word keyword matches as the user types.
     val quickMatches = remember(query, catalog) {
-        val q = query.trim()
-        if (q.isEmpty()) emptyList()
-        else catalog.filter { it.name.contains(q, ignoreCase = true) || it.blurb.contains(q, ignoreCase = true) }
-            .mapNotNull { Items.of(it.type) }
-            .take(6)
+        NanoRules.quickMatchTypes(query, catalog).mapNotNull { Items.of(it) }
     }
 
     fun askNano() {
@@ -139,17 +137,29 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
         if (q.isEmpty() || availability != NanoAvailability.AVAILABLE) return
         activeJob?.cancel()
         busy = true
-        error = false
+        errorRes = null
         addedNote = null
         activeJob = scope.launch {
             when (val outcome = nano.ask(q, catalog)) {
                 is NanoQueryOutcome.Ok -> {
                     result = outcome.result
-                    error = false
+                    errorRes = null
                 }
                 is NanoQueryOutcome.Failed -> {
                     result = null
-                    error = true
+                    if (outcome.reason == NanoErrorReason.BACKGROUND_BLOCKED) {
+                        // Android AICore requires a foreground Activity: hand off cleanly to BentoBar's Nano page.
+                        busy = false
+                        host.afterClose { MainActivity.openNano(Env.app, q) }
+                        host.close()
+                        return@launch
+                    }
+                    errorRes = when (outcome.reason) {
+                        NanoErrorReason.BUSY -> R.string.nano_err_busy
+                        NanoErrorReason.QUOTA -> R.string.nano_err_quota
+                        NanoErrorReason.UPDATE_REQUIRED -> R.string.nano_err_update
+                        else -> R.string.nano_failed
+                    }
                 }
             }
             busy = false
@@ -160,7 +170,7 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
         if (availability != NanoAvailability.DOWNLOADABLE) return
         availability = NanoAvailability.DOWNLOADING
         downloadMb = null
-        error = false
+        errorRes = null
         scope.launch {
             nano.download().collect { ev ->
                 when (ev) {
@@ -174,7 +184,7 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
                     is NanoDownloadEvent.Failed -> {
                         downloadMb = null
                         availability = NanoAvailability.DOWNLOADABLE
-                        error = true
+                        errorRes = R.string.nano_failed
                     }
                 }
             }
@@ -200,7 +210,7 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
                         activeJob?.cancel()
                         busy = false
                         result = null
-                        error = false
+                        errorRes = null
                     }
                 },
                 placeholder = {
@@ -261,9 +271,9 @@ private fun NanoMenu(item: ItemConfig, host: MenuHost) {
                 com.meridian11.books.bentobar.ui.OneUiWaiting(size = 22.dp, description = stringResource(R.string.nano_asking))
                 MenuNote(stringResource(R.string.nano_asking))
             }
-        } else if (error) {
+        } else if (errorRes != null) {
             Spacer(Modifier.height(6.dp))
-            MenuNote(stringResource(R.string.nano_failed))
+            MenuNote(stringResource(errorRes!!))
         } else if (result?.isEmpty == true) {
             Spacer(Modifier.height(6.dp))
             MenuNote(stringResource(R.string.nano_no_match))

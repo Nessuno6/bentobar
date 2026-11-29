@@ -48,11 +48,13 @@ import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.ai.NanoAvailability
 import com.meridian11.books.bentobar.ai.NanoClient
 import com.meridian11.books.bentobar.ai.NanoDownloadEvent
+import com.meridian11.books.bentobar.ai.NanoErrorReason
 import com.meridian11.books.bentobar.ai.NanoQueryOutcome
 import com.meridian11.books.bentobar.data.BarConfig
 import com.meridian11.books.bentobar.data.NanoCatalogEntry
 import com.meridian11.books.bentobar.data.NanoItemSpec
 import com.meridian11.books.bentobar.data.NanoResult
+import com.meridian11.books.bentobar.data.NanoRules
 import com.meridian11.books.bentobar.data.Store
 import com.meridian11.books.bentobar.data.homeArea
 import com.meridian11.books.bentobar.items.ItemType
@@ -77,12 +79,16 @@ internal fun SearchPage() {
  * Runs on-device natural-language search and configured bar item creation inside the foreground app.
  */
 @Composable
-internal fun NanoPage() {
-    NanoAssistantScreen(buildMode = true)
+internal fun NanoPage(handoff: Pair<String, Int>? = null, onConsumed: () -> Unit = {}) {
+    NanoAssistantScreen(buildMode = true, handoff = handoff, onConsumed = onConsumed)
 }
 
 @Composable
-private fun NanoAssistantScreen(buildMode: Boolean) {
+private fun NanoAssistantScreen(
+    buildMode: Boolean,
+    handoff: Pair<String, Int>? = null,
+    onConsumed: () -> Unit = {},
+) {
     val c = Bento.colors
     val res = LocalResources.current
     val layout = LocalWindowLayout.current
@@ -90,8 +96,7 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
 
-    val nano = remember { NanoClient() }
-    DisposableEffect(nano) { onDispose { nano.close() } }
+    val nano = NanoClient.shared
     var availability by remember { mutableStateOf(NanoAvailability.CHECKING) }
     LaunchedEffect(nano) { availability = nano.checkAvailability() }
 
@@ -107,12 +112,16 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var downloadMb by remember { mutableStateOf<Int?>(null) }
     var result by remember { mutableStateOf<NanoResult?>(null) }
-    var error by remember { mutableStateOf(false) }
+    var errorRes by remember { mutableStateOf<Int?>(null) }
     var addedNote by remember { mutableStateOf<String?>(null) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    val quickMatches = remember(shelves, query) {
-        if (query.isBlank()) shelves else shelves.matching(query)
+    val quickMatches = remember(shelves, catalog, query) {
+        if (query.isBlank()) shelves
+        else {
+            val ids = NanoRules.quickMatchTypes(query, catalog, limit = 12)
+            ids.mapNotNull { id -> shelves.firstOrNull { it.type.type == id } }
+        }
     }
 
     fun runQuery(text: String = query) {
@@ -120,20 +129,36 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
         if (q.isEmpty() || availability != NanoAvailability.AVAILABLE) return
         activeJob?.cancel()
         busy = true
-        error = false
+        errorRes = null
         addedNote = null
         activeJob = scope.launch {
             when (val outcome = nano.ask(q, catalog)) {
                 is NanoQueryOutcome.Ok -> {
                     result = outcome.result
-                    error = false
+                    errorRes = null
                 }
                 is NanoQueryOutcome.Failed -> {
                     result = null
-                    error = true
+                    errorRes = when (outcome.reason) {
+                        NanoErrorReason.BUSY -> R.string.nano_err_busy
+                        NanoErrorReason.QUOTA -> R.string.nano_err_quota
+                        NanoErrorReason.UPDATE_REQUIRED -> R.string.nano_err_update
+                        else -> R.string.nano_failed
+                    }
                 }
             }
             busy = false
+        }
+    }
+
+    // Auto-run a query handed off from the status bar's Galaxy AI overlay once AICore is available in the foreground.
+    LaunchedEffect(handoff, availability) {
+        val incoming = handoff?.first?.trim().orEmpty()
+        if (incoming.isEmpty()) return@LaunchedEffect
+        query = incoming
+        if (availability == NanoAvailability.AVAILABLE) {
+            onConsumed()
+            runQuery(incoming)
         }
     }
 
@@ -141,7 +166,7 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
         if (availability != NanoAvailability.DOWNLOADABLE) return
         availability = NanoAvailability.DOWNLOADING
         downloadMb = null
-        error = false
+        errorRes = null
         scope.launch {
             nano.download().collect { ev ->
                 when (ev) {
@@ -155,7 +180,7 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
                     is NanoDownloadEvent.Failed -> {
                         downloadMb = null
                         availability = NanoAvailability.DOWNLOADABLE
-                        error = true
+                        errorRes = R.string.nano_failed
                     }
                 }
             }
@@ -228,7 +253,7 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
                             activeJob?.cancel()
                             busy = false
                             result = null
-                            error = false
+                            errorRes = null
                         }
                     },
                     label = fieldHint,
@@ -317,9 +342,9 @@ private fun NanoAssistantScreen(buildMode: Boolean) {
                     }
                 }
 
-                if (error) {
+                if (errorRes != null) {
                     Spacer(Modifier.height(Space.s))
-                    Text(stringResource(R.string.nano_failed), style = Bento.type.help, color = c.ink3)
+                    Text(stringResource(errorRes!!), style = Bento.type.help, color = c.ink3)
                 } else if (result?.isEmpty == true && !busy) {
                     Spacer(Modifier.height(Space.s))
                     Text(stringResource(R.string.nano_no_match), style = Bento.type.help, color = c.ink3)

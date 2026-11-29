@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
     private var disclosure by mutableStateOf(false)
     /** The permissions Android refused without showing its dialog, since this window opened: Setup says so in their rows. */
     private var wontAsk by mutableStateOf(setOf<String>())
+    /** A query handed off from the status bar's Gemini Nano popup so AICore runs in the foreground. */
+    private var nanoHandoff by mutableStateOf<Pair<String, Int>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +148,10 @@ class MainActivity : ComponentActivity() {
         val turns = !disclosure
         if (turns) intent.getStringExtra(EXTRA_ITEM)?.let { selected = it; page = Page.BAR; turn++ }
         if (turns && intent.getBooleanExtra(EXTRA_EDIT, false)) page = Page.BAR
+        if (turns) takeNano()?.let { q ->
+            page = Page.NANO
+            if (q.isNotBlank()) nanoHandoff = q to ((nanoHandoff?.second ?: 0) + 1)
+        }
         // A permission's prompt is asked for in this process ([requestPermission]), never named by an intent: this activity is
         // exported, so any app could send one, and the prompt would be BentoBar's.
         takeAsked()?.let { perm -> if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1) }
@@ -285,7 +291,7 @@ class MainActivity : ComponentActivity() {
                     Page.SETUP -> SetupPage(setup, consent == Store.Consent.DECLINED, wontAsk, onTurnOn = ::turnOn)
                     Page.ABOUT -> AboutPage()
                     Page.SEARCH -> SearchPage()
-                    Page.NANO -> NanoPage()
+                    Page.NANO -> NanoPage(handoff = nanoHandoff, onConsumed = { nanoHandoff = null })
                 }
             }
             // Last, so it's drawn over the page (in a Box, later children are on top).
@@ -300,6 +306,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_EDIT = "edit"
         /** The permission a menu asked for, and when: read once by the window that start opens. */
         private var asked: Pair<String, Long>? = null
+        /** In-process Gemini Nano handoff from the bar's overlay (never from an external intent extra). */
+        private var pendingNano: Pair<String, Long>? = null
         private const val ASKED_MS = 10_000L
 
         @Synchronized private fun ask(permission: String) { asked = permission to SystemClock.elapsedRealtime() }
@@ -308,6 +316,14 @@ class MainActivity : ComponentActivity() {
             val (permission, at) = asked ?: return null
             asked = null
             return permission.takeIf { SystemClock.elapsedRealtime() - at <= ASKED_MS }
+        }
+
+        @Synchronized private fun setNano(query: String) { pendingNano = query to SystemClock.elapsedRealtime() }
+
+        @Synchronized private fun takeNano(): String? {
+            val (q, at) = pendingNano ?: return null
+            pendingNano = null
+            return q.takeIf { SystemClock.elapsedRealtime() - at <= ASKED_MS }
         }
         private const val STATE_PAGE = "page"
         private const val STATE_SELECTED = "selected"
@@ -318,6 +334,13 @@ class MainActivity : ComponentActivity() {
             context.startActivity(Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(EXTRA_EDIT, true).apply { if (itemId != null) putExtra(EXTRA_ITEM, itemId) })
+        }
+
+        /** Opens BentoBar's foreground Nano page (required by Android AICore) with an optional pre-filled [query]. */
+        fun openNano(context: Context, query: String? = null) {
+            setNano(query.orEmpty())
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
 
         /** Runtime permissions need an activity; the bar's menus come through here. */

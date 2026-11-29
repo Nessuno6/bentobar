@@ -20,6 +20,10 @@
     <string name="nano_matches_heading">Matched on device</string>
     <string name="nano_no_match">Gemini Nano found no matching items for that request.</string>
     <string name="nano_failed">Could not run Gemini Nano right now.</string>
+    <string name="nano_err_busy">Gemini Nano is busy — try again in a moment.</string>
+    <string name="nano_err_quota">On-device AI battery quota reached for now.</string>
+    <string name="nano_err_update">Update Android AICore in Play Store to use Gemini Nano.</string>
+    <string name="nano_err_background">Opening BentoBar so Gemini Nano can run in the foreground…</string>
     <string name="nano_filter_hint">Filter or describe what to add</string>
     <string name="nano_menu_subtitle">On-device search &amp; item builder</string>
     <string name="nano_menu_added">Added %1$s to your bar</string>
