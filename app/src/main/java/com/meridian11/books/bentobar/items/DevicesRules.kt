@@ -141,11 +141,12 @@ object DevicesRules {
         null -> device.kind.glyph
     }
     /**
-     * A device on its charger, in the bar: a phone or a tablet as its outline with a bolt inside (One UI's icons, where the
-     * build has them; else the bolt alone, `util/Ui.kt`), any other device as the bolt.
+     * A device on its charger, in the bar: a phone, tablet or watch as its outline with a bolt inside (One UI's icons,
+     * where the build has them; else the bolt alone, `util/Ui.kt`), any other device as the bolt.
      */
     fun chargingGlyph(device: Device): String = when (device.kind) {
         Kind.PHONE, Kind.TABLET -> device.kind.glyph + if (device.speed == ChargeSpeed.SUPER_2) CHARGING_2 else CHARGING
+        Kind.WATCH -> device.kind.glyph + CHARGING
         else -> device.speed?.glyph ?: Sym.BOLT
     }
     /** Marks a device's glyph as the charging one (an invisible character, as the earbuds' are marked). */

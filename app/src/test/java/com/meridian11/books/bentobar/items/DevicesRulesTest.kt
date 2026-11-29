@@ -657,10 +657,10 @@ class DevicesRulesTest {
         assertNull(list["AA:BB:CC:DD:B9:56"]!!.ears)
         assertEquals(DevicesRules.Companion(49, charging = false), list["AA:BB:CC:DD:AC:FB"])
         assertEquals(2, list.size)
-        // A watch on its charger: the bar shows the bolt; the device itself is said in the tooltip.
+        // A watch on its charger: the bar shows the watch outline with a bolt inside.
         val watch = DevicesRules.headphones(listOf(DevicesRules.Audio("W", "My Watch7", 74, deviceClass = 1796, charging = true)))
         assertTrue(watch[0].charging)
-        assertEquals(Sym.BOLT, DevicesRules.bar(watch, 20, words).glyph)
+        assertEquals(Sym.WATCH + DevicesRules.CHARGING, DevicesRules.bar(watch, 20, words).glyph)
     }
 
     @Test fun aCaseIsKeptUntilItIsReadAgain() {
@@ -689,5 +689,8 @@ class DevicesRulesTest {
         val bar = DevicesRules.bar(fast, 20, words, "My Phone")
         assertEquals(Sym.SMARTPHONE + DevicesRules.CHARGING_2, bar.glyph)
         assertEquals(ChargeSpeed.SUPER_2, bar.speed)
+        // A watch on its charger keeps its own watch outline, with the bolt inside.
+        val watchCharging = listOf(Device("w", "Watch", Kind.WATCH, 48, charging = true))
+        assertEquals(Sym.WATCH + DevicesRules.CHARGING, DevicesRules.bar(watchCharging, 20, words, "Watch").glyph)
     }
 }

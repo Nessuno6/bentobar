@@ -18,9 +18,10 @@ object OneUiIcons {
         Sym.KEY to "key", Sym.WATCH to "watch", Sym.SMARTPHONE to "smartphone", Sym.TABLET_ANDROID to "tablet_android",
         // Super fast charging 2.0 (items/ChargeSpeed).
         com.meridian11.books.bentobar.items.ChargeSpeed.DOUBLE_BOLT to "bolt_double",
-        // A linked phone or tablet on its charger (items/DevicesRules.chargingGlyph).
+        // A linked phone, tablet or watch on its charger (items/DevicesRules.chargingGlyph).
         Sym.SMARTPHONE + com.meridian11.books.bentobar.items.DevicesRules.CHARGING to "smartphone_charging",
         Sym.TABLET_ANDROID + com.meridian11.books.bentobar.items.DevicesRules.CHARGING to "tablet_android_charging",
+        Sym.WATCH + com.meridian11.books.bentobar.items.DevicesRules.CHARGING to "watch_charging",
         Sym.SMARTPHONE + com.meridian11.books.bentobar.items.DevicesRules.CHARGING_2 to "smartphone_charging_2",
         Sym.TABLET_ANDROID + com.meridian11.books.bentobar.items.DevicesRules.CHARGING_2 to "tablet_android_charging_2",
         // Earbuds as they are connected (items/DevicesRules.glyph): both, the left one, the right one.
