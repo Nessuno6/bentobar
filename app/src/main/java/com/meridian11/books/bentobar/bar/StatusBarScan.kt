@@ -201,12 +201,14 @@ object StatusBarScan {
             if (opaqueCount >= px.size / 2) {
                 BarPixels.fromStripPixels(px, wasLight)?.let { return it }
             }
-            // Transparent status bar window (glyphs over wallpaper): read the clock glyphs.
+            // Transparent status bar window (glyphs over wallpaper): read the clock glyphs and drop any
+            // local chip/pill background (e.g. a green call timer chip) so Contrast.resolve never flips
+            // white bar text to dark based on a coloured chip behind the digits.
             val area = (s.clock ?: s.bar).rect().apply { offset(-s.bar.left, -s.bar.top) }
             if (!area.intersect(0, 0, bmp.width, bmp.height)) area.set(0, 0, bmp.width, bmp.height)
             val clockPx = IntArray(area.width() * area.height())
             bmp.getPixels(clockPx, 0, area.width(), area.left, area.top, area.width(), area.height())
-            return BarPixels.colors(clockPx, area.width())
+            return BarPixels.colors(clockPx, area.width())?.let { c -> if (c.text != null) c.copy(background = null) else c }
         } finally {
             bmp.recycle()
         }
