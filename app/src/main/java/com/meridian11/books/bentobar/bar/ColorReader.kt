@@ -27,7 +27,7 @@ internal class ColorReader(
     private val facts: Facts,
     private val updateLiveLook: Boolean = true,
     private val tag: String = BarService.TAG,
-    private val shoot: (BarSnapshot, (BarColors?, Int?) -> Unit) -> Unit,
+    private val shoot: (BarSnapshot, Boolean?, (BarColors?, Int?) -> Unit) -> Unit,
 ) {
     /** What the reader asks of the strip's controller, each time it needs it. */
     interface Facts {
@@ -41,31 +41,40 @@ internal class ColorReader(
 
     private val watch = ColorWatch()
     private var sampled: BarColors? = null
+    private var lastLightBar: Boolean? = null
     private var lastColor: ColorMode? = null
     private val sample = Runnable { sampleColor() }
+    private val debounced = Runnable { sampleColor() }
 
     /** Read by the strip's composition. */
     val look = mutableStateOf(StripLook(Color.White, true, TextSize.DEFAULT, 10.dp, Pill.NONE))
 
-    // A live wallpaper can report new colours every second: a quick cause, two readings.
-    private val wallpaper = WallpaperManager.OnColorsChangedListener { _, _ -> readSoon(ColorWatch.Cause.QUICK, 300) }
+    // A live wallpaper can report new colours: debounce 180 ms and sample once.
+    private val wallpaper = WallpaperManager.OnColorsChangedListener { _, _ -> scheduleDebounced() }
 
     fun start() {
         runCatching { WallpaperManager.getInstance(context).addOnColorsChangedListener(wallpaper, main) }
-        armChecks()
     }
 
     fun stop() {
         runCatching { WallpaperManager.getInstance(context).removeOnColorsChangedListener(wallpaper) }
         main.removeCallbacks(sample)
+        main.removeCallbacks(debounced)
         main.removeCallbacks(keepChecking)
         nextCheck = Long.MAX_VALUE
     }
 
+    /** Event-driven 180 ms debounced color check (no polling loop). */
+    fun scheduleDebounced(delayMs: Long = FAST_DEBOUNCE_MS) {
+        if (!facts.started || !facts.onScreen || !Store.config.value.color.reads) return
+        if (facts.empty) return watch.owe(ColorWatch.Cause.QUICK)
+        main.removeCallbacks(debounced)
+        main.postDelayed(debounced, delayMs)
+    }
+
     /** The layout changed: colour back to "Match the status bar" (or its opposite) means reading the bar again (nothing else would until it changes). */
     fun onConfig() {
-        Store.config.value.color.let { if (it != lastColor) { if (it.reads && lastColor != null) readSoon(ColorWatch.Cause.QUICK, 100); lastColor = it } }
-        armChecks()
+        Store.config.value.color.let { if (it != lastColor) { if (it.reads && lastColor != null) scheduleDebounced(100); lastColor = it } }
     }
 
     /**
@@ -98,7 +107,7 @@ internal class ColorReader(
     fun windowsMoved() { watch.windowsMoved(SystemClock.uptimeMillis()); arm() }
 
     /** The strip left the screen: what was still to be read no longer matters, and its return asks again. */
-    fun stripLeft() { watch.clear(); main.removeCallbacks(sample) }
+    fun stripLeft() { watch.clear(); main.removeCallbacks(sample); main.removeCallbacks(debounced) }
 
     /** No strip on view any more: no readings; one on view again: the readings owed meanwhile, or two quick ones. */
     fun contentChanged(empty: Boolean) {
@@ -123,7 +132,7 @@ internal class ColorReader(
         val s = facts.snapshot
         if (s == null || !Store.config.value.color.reads) { watch.clear(); return applyLook() }
         watch.taken(SystemClock.uptimeMillis(), check)
-        shoot(s) { colors, failed ->
+        shoot(s, lastLightBar) { colors, failed ->
             // A result can arrive after stop(): it mustn't paint a strip that's gone.
             if (failed == null) main.post { if (facts.started) onSample(colors, check) }
             else main.post { if (facts.started) { if (!check) Log.i(tag, "status bar colour sample failed ($failed)"); onSample(null, check) } }
@@ -176,7 +185,12 @@ internal class ColorReader(
      */
     private fun onSample(c: BarColors?, check: Boolean = false) {
         val result = ColorWatch.result(sampled, c)
-        if (result == ColorWatch.Result.CHANGED) { sampled = c; applyLook(); stirred = SystemClock.uptimeMillis() }
+        if (result == ColorWatch.Result.CHANGED) {
+            sampled = c
+            c?.text?.let { lastLightBar = it == Contrast.DARK_TEXT }
+            applyLook()
+            stirred = SystemClock.uptimeMillis()
+        }
         // The strip left the screen while the screenshot was on its way: its return asks again.
         if (!facts.onScreen) return
         // A check that saw the same, or nothing (the next check comes anyway, and three of them mustn't make the
@@ -219,4 +233,9 @@ internal class ColorReader(
     }
 
     private fun hex(c: Color) = "#%06X".format(java.util.Locale.ROOT, c.toArgb() and 0xFFFFFF)
+
+    companion object {
+        /** Event-driven debounce delay (ms) so app/theme transitions settle before sampling once. */
+        const val FAST_DEBOUNCE_MS = 180L
+    }
 }

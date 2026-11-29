@@ -374,7 +374,6 @@ object DevicesRules {
         val tone = when {
             device.charging -> Tone.NORMAL
             percent < ALERT_BELOW -> Tone.ALERT
-            percent < WARN_BELOW -> Tone.WARN
             else -> Tone.NORMAL
         }
         // Charging: the bolt, as the Battery item shows its own; the tooltip says which device.

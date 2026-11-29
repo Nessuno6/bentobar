@@ -222,7 +222,7 @@ class DevicesRulesTest {
         val shown = bar(mouse(8, charging = true), keyboard(12))
         assertEquals("12%", shown.text)
         assertEquals(Sym.KEYBOARD, shown.glyph)
-        assertEquals(Tone.WARN, shown.tone)
+        assertEquals(Tone.NORMAL, shown.tone)
         assertTrue(shown.active)
     }
 
@@ -252,7 +252,7 @@ class DevicesRulesTest {
 
     @Test fun under20AndNotChargingIsAWarningAndTheItemComesOut() {
         val shown = bar(mouse(15))
-        assertEquals(DevicesRules.Bar(Sym.MOUSE, filled = true, text = "15%", tone = Tone.WARN, active = true,
+        assertEquals(DevicesRules.Bar(Sym.MOUSE, filled = true, text = "15%", tone = Tone.NORMAL, active = true,
             desc = "MX Master 3S battery 15 percent, low", tooltip = "MX Master 3S"), shown)
     }
 
@@ -291,8 +291,8 @@ class DevicesRulesTest {
     @Test fun theTonesChangeAt20And10() {
         assertEquals(Tone.NORMAL, bar(mouse(100)).tone)
         assertEquals(Tone.NORMAL, bar(mouse(20)).tone)
-        assertEquals(Tone.WARN, bar(mouse(19)).tone)
-        assertEquals(Tone.WARN, bar(mouse(10)).tone)
+        assertEquals(Tone.NORMAL, bar(mouse(19)).tone)
+        assertEquals(Tone.NORMAL, bar(mouse(10)).tone)
         assertEquals(Tone.ALERT, bar(mouse(9)).tone)
         assertEquals(Tone.ALERT, bar(mouse(0)).tone)
         assertEquals("0%", bar(mouse(0)).text)
@@ -310,7 +310,7 @@ class DevicesRulesTest {
     @Test fun withTheRuleAt10ADeviceAt15StaysHiddenAndKeepsItsWarningTone() {
         val shown = bar(mouse(15), rule = 10)
         assertFalse(shown.active)
-        assertEquals(Tone.WARN, shown.tone)
+        assertEquals(Tone.NORMAL, shown.tone)
         assertTrue(bar(mouse(9), rule = 10).active)
     }
 

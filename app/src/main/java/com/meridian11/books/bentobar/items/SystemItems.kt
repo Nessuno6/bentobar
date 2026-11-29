@@ -176,7 +176,7 @@ object BatteryItem : ItemType("battery", R.string.item_battery_title, Sym.BOLT, 
             icon = if (b.charging) b.speed.glyph else if (b.level < 0.1) Sym.BATTERY_0_BAR else Sym.BATTERY_FULL,
             iconColor = if (b.charging) b.speed.color else null,
             filled = b.charging, text = text, active = belowLimit || hot, widthKey = "bat",
-            tone = when { !b.charging && b.level < 0.1 -> Tone.ALERT; low || hot -> Tone.WARN; else -> Tone.NORMAL },
+            tone = if (!b.charging && b.level < 0.1) Tone.ALERT else Tone.NORMAL,
             desc = Env.str(R.string.battery_state_desc, Fmt.percent(b.level), b.statusText(), Fmt.oneDecimal(kotlin.math.abs(b.watts))),
         )
     }

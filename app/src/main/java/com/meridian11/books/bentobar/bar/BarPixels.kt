@@ -18,6 +18,76 @@ object BarPixels {
     /** Summed channel difference from the background below which nothing in the box counts as text. */
     private const val MIN_TEXT_DISTANCE = 60
 
+    /** Number of pixels sampled along the status bar strip (10 left + 10 right of notch/center). */
+    const val STRIP_SAMPLES = 20
+    /** Hysteresis thresholds on Rec. 709 luminance (0..1) so borderline wallpapers don't flicker. */
+    const val DARK_BELOW = 0.46f
+    const val LIGHT_ABOVE = 0.54f
+
+    /** Rec. 709 perceived luminance (0..1) of an ARGB pixel. */
+    fun luminance(argb: Int): Float {
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f
+    }
+
+    /** Median luminance of [pixels], or null if empty. */
+    fun medianLuminance(pixels: IntArray): Float? {
+        if (pixels.isEmpty()) return null
+        val lums = FloatArray(pixels.size) { luminance(pixels[it]) }
+        lums.sort()
+        val mid = lums.size / 2
+        return if (lums.size % 2 == 1) lums[mid] else (lums[mid - 1] + lums[mid]) / 2f
+    }
+
+    /**
+     * Hysteresis decision: below [DARK_BELOW] is a dark bar (light text), above [LIGHT_ABOVE] is a
+     * light bar (dark text); inside the dead-band the previous [wasLight] state is kept.
+     */
+    fun isLightBar(luminance: Float, wasLight: Boolean?): Boolean = when {
+        luminance < DARK_BELOW -> false
+        luminance > LIGHT_ABOVE -> true
+        else -> wasLight ?: (luminance >= 0.50f)
+    }
+
+    /**
+     * Picks [count] X coordinates evenly along the status bar strip, split to the left and right of
+     * the cutout (or screen center when there is no cutout).
+     */
+    fun stripSampleXs(
+        width: Int,
+        cutoutLeft: Int? = null,
+        cutoutRight: Int? = null,
+        count: Int = STRIP_SAMPLES,
+    ): IntArray {
+        if (width <= 0 || count <= 0) return IntArray(0)
+        val margin = (width * 0.04f).toInt().coerceIn(2, (width / 6).coerceAtLeast(2))
+        val cLeft = (cutoutLeft ?: (width / 2 - width / 16)).coerceIn(margin + 1, width - margin - 1)
+        val cRight = (cutoutRight ?: (width / 2 + width / 16)).coerceIn(cLeft, width - margin - 1)
+        val half = count / 2
+        val rightCount = count - half
+        val out = IntArray(count)
+        val lSpan = (cLeft - margin).coerceAtLeast(1)
+        for (i in 0 until half) {
+            out[i] = (margin + (lSpan * (i + 0.5f) / half).toInt()).coerceIn(0, width - 1)
+        }
+        val rSpan = ((width - margin) - cRight).coerceAtLeast(1)
+        for (i in 0 until rightCount) {
+            out[half + i] = (cRight + (rSpan * (i + 0.5f) / rightCount).toInt()).coerceIn(0, width - 1)
+        }
+        return out
+    }
+
+    /** Converts 20 sampled strip pixels + previous [wasLight] state into [BarColors] using median luminance + hysteresis. */
+    fun fromStripPixels(pixels: IntArray, wasLight: Boolean?): BarColors? {
+        val med = medianLuminance(pixels) ?: return null
+        val light = isLightBar(med, wasLight)
+        val text = if (light) Contrast.DARK_TEXT else Color.White
+        val bg = average(pixels.toList())
+        return BarColors(text = text, background = bg)
+    }
+
     /**
      * The text colour and, when the bar is opaque there, the bar's own colour, from the ARGB pixels
      * [px] of a box [width] wide (rows top to bottom). Null when the box holds nothing readable.

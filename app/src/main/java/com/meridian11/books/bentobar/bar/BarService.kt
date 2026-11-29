@@ -213,7 +213,7 @@ class BarController(private val service: AccessibilityService, val displayId: In
         override val empty get() = onView.value.isEmpty()
         override val interactive get() = pm.isInteractive
         override val snapshot get() = snap
-    }, updateLiveLook = !desk, tag = tag) { s, done -> StatusBarScan.shoot(service, s, done) }
+    }, updateLiveLook = !desk, tag = tag) { s, wasLight, done -> StatusBarScan.shoot(service, s, wasLight, done) }
     private val look get() = colors.look
     /** The room the first strip has: none (0) is what the status calls no room. Each strip's own room is its [AreaStrip.maxWidth]. */
     private val firstBudget = mutableIntStateOf(0)
@@ -508,10 +508,8 @@ class BarController(private val service: AccessibilityService, val displayId: In
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 if (Log.isLoggable(EVENTS_TAG, Log.DEBUG)) Log.d(EVENTS_TAG, "windows changed id=${e.windowId} changes=0x${Integer.toHexString(e.windowChanges)} ours=${e.windowId in overlayIds}")
                 if (e.windowId in overlayIds) return // our own windows resizing
-                // Another app in front (focus or the active window moved): the bar most often changes now. A check soon,
-                // and quick ones for a while. Other windows coming, going or moving start the quick checks too.
-                if (e.windowChanges and SWITCHED != 0) colors.stir(ColorWatch.SWITCH_MS)
-                else if (e.windowChanges and RELEVANT != 0) colors.stir(ColorWatch.CHECK_FAST_MS)
+                // Event-driven 180 ms debounce: let the app/theme transition settle, then check once (no polling loop).
+                if (e.windowChanges and (SWITCHED or RELEVANT) != 0) colors.scheduleDebounced()
                 // Only windows appearing, going or moving can hide or cover the bar; titles, focus
                 // and stacking changes (every page load, every terminal command) can't.
                 if (e.windowChanges and RELEVANT == 0) return
@@ -536,7 +534,8 @@ class BarController(private val service: AccessibilityService, val displayId: In
         Log.i(tag, "configuration changed 0x${Integer.toHexString(diff)}: ${step.name.lowercase()}")
         if (step == BarRules.AfterConfig.RESET) { menus.closeMenu(now = true); menus.hideTip(now = true) }
         main.postDelayed(scanNow, 200)
-        if (step == BarRules.AfterConfig.RESET) colors.readSoon(ColorWatch.Cause.SLOW, 500)
+        // Event-driven 180 ms debounce on light/dark or display configuration changes.
+        colors.scheduleDebounced()
     }
 
     private var lastGeometry: BarRules.Geometry? = null

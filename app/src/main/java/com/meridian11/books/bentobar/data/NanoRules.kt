@@ -116,48 +116,17 @@ object NanoRules {
         catalog: List<NanoCatalogEntry>,
         now: LocalDateTime = LocalDateTime.now(),
     ): String = buildString {
-        appendLine("You are an on-device assistant for BentoBar, a status bar organizer.")
-        appendLine("Current local date and time: ${now.format(dateTimeFmt)}")
-        appendLine()
-        appendLine("Available item types (id: name - description):")
-        for (entry in catalog) {
-            append("- ")
-            append(entry.type)
-            append(": ")
-            append(entry.name)
-            append(" - ")
-            append(entry.blurb)
-            if (entry.canBeActive) append(" [canBeActive]")
-            appendLine()
-        }
-        appendLine()
-        appendLine("Option keys for configurable types:")
-        appendLine("- countdown: label (max 16 chars), at (YYYY-MM-DD HH:mm)")
-        appendLine("- clock: zone (IANA timezone like Asia/Tokyo, America/New_York, Europe/London)")
-        appendLine("- text: text (max 40 chars), icon (star|heart|bookmark|label|pin|rocket|idea|link), link (https URL)")
-        appendLine("- timer: label (max 30 chars)")
-        appendLine("- caffeine: minutes (30|60|120; omit for until turned off)")
-        appendLine("- spacer: width (4..48), line (true|false)")
-        appendLine("- calendar: weeks (true|false)")
-        appendLine("- weather: unit (c|f|system), label (max 16 chars), where (here)")
-        appendLine("- air: scale (us|eu), show (aqi|uv|both)")
-        appendLine("- heat: show (state|temp), unit (c|f|system)")
-        appendLine("- sound: slider (true|false)")
-        appendLine("- displays: show (res_hz|res|hz), awake (true|false)")
-        appendLine("- focus: minutes (integer >= 0; 0 means until turned off)")
-        appendLine("- breaks: every (20..120 minutes), rest (1..15 minutes)")
-        appendLine("- tools: system (true|false), settings (true|false)")
-        appendLine()
-        appendLine("Task:")
-        appendLine("1. Return matching item type ids in \"matches\" (most relevant first, up to $MAX_MATCHES).")
-        appendLine("2. If the user asks to add, create, put, show, or set up specific bar item(s), also include them in \"create\".")
-        appendLine("   Each object in \"create\" may have: type (required), area (left|middle|right), display (icon_and_text|icon|text), whenActive (true|false, only if [canBeActive]), hidden (true|false), options (object of string values).")
-        appendLine("   If the user is only searching or browsing, set \"create\" to [].")
-        appendLine("Reply with ONLY a single valid JSON object and no markdown or explanation:")
-        appendLine("""{"matches":["type_id"],"create":[{"type":"type_id","area":"left","display":"icon_and_text","whenActive":false,"options":{}}]}""")
-        appendLine()
-        append("User request: ")
+        appendLine("BentoBar status bar assistant. Now: ${now.format(dateTimeFmt)}.")
+        append("Types: ")
+        appendLine(catalog.joinToString(", ") { "${it.type}(${it.name})" })
+        appendLine("Options: countdown{label,at:YYYY-MM-DD HH:mm}, clock{zone:IANA}, text{text,icon,link}, timer{label}, caffeine{minutes:30|60|120}, spacer{width:4..48,line}, weather{unit:c|f,label,where:here}, sound{slider:true}, focus{minutes}, breaks{every,rest}.")
+        appendLine("Return ONLY valid JSON: {\"matches\":[type_ids],\"create\":[{\"type\":id,\"area\":\"left|middle|right\",\"display\":\"icon_and_text|icon|text\",\"whenActive\":bool,\"options\":{}}]}.")
+        appendLine("Example 1: User: keep screen awake -> {\"matches\":[\"caffeine\",\"displays\"],\"create\":[]}")
+        appendLine("Example 2: User: add countdown to Christmas on left -> {\"matches\":[\"countdown\"],\"create\":[{\"type\":\"countdown\",\"area\":\"left\",\"options\":{\"label\":\"Christmas\",\"at\":\"${now.year}-12-25 00:00\"}}]}")
+        appendLine("Example 3: User: put Tokyo clock in middle -> {\"matches\":[\"clock\"],\"create\":[{\"type\":\"clock\",\"area\":\"middle\",\"options\":{\"zone\":\"Asia/Tokyo\"}}]}")
+        append("User: ")
         append(query.trim())
+        append(" -> ")
     }
 
     /**
@@ -169,7 +138,9 @@ object NanoRules {
         lookup: (String) -> ItemType? = Items::of,
     ): NanoResult {
         val jsonText = extractJsonObject(raw) ?: return NanoResult()
-        val root = runCatching { json.parseToJsonElement(jsonText) as? JsonObject }.getOrNull() ?: return NanoResult()
+        val root = runCatching { json.parseToJsonElement(jsonText) as? JsonObject }.getOrNull()
+            ?: runCatching { json.parseToJsonElement(repairBrackets(jsonText)) as? JsonObject }.getOrNull()
+            ?: return NanoResult()
 
         val matches = (root["matches"] as? JsonArray)
             .orEmpty()
@@ -188,18 +159,77 @@ object NanoRules {
         return NanoResult(matches = finalMatches, create = create)
     }
 
-    /** Extracts the outermost JSON object from [raw], tolerating markdown fences or surrounding prose. */
+    /** Extracts the first balanced JSON object from [raw], tolerating markdown fences, prose, or trailing examples. */
     internal fun extractJsonObject(raw: String): String? {
         val stripped = raw.trim()
             .removePrefix("```json")
             .removePrefix("```JSON")
             .removePrefix("```")
-            .removeSuffix("```")
             .trim()
         val start = stripped.indexOf('{')
-        val end = stripped.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return stripped.substring(start, end + 1)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until stripped.length) {
+            val ch = stripped[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return stripped.substring(start, i + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Repairs minor bracket-matching slips from small on-device models (e.g. `}}}` instead of `}}]}`
+     * where a closing `]` for `"create":[...]` was omitted before the outer `}`).
+     */
+    internal fun repairBrackets(s: String): String {
+        val out = StringBuilder(s.length + 4)
+        val stack = ArrayList<Char>()
+        var inString = false
+        var escaped = false
+        for (ch in s) {
+            if (inString) {
+                out.append(ch)
+                if (escaped) escaped = false
+                else if (ch == '\\') escaped = true
+                else if (ch == '"') inString = false
+                continue
+            }
+            when (ch) {
+                '"' -> { inString = true; out.append(ch) }
+                '{' -> { stack.add('}'); out.append(ch) }
+                '[' -> { stack.add(']'); out.append(ch) }
+                '}', ']' -> {
+                    while (stack.isNotEmpty() && stack.last() != ch) {
+                        out.append(stack.removeAt(stack.lastIndex))
+                    }
+                    if (stack.isNotEmpty()) {
+                        stack.removeAt(stack.lastIndex)
+                        out.append(ch)
+                    }
+                }
+                else -> out.append(ch)
+            }
+        }
+        while (stack.isNotEmpty()) out.append(stack.removeAt(stack.lastIndex))
+        return out.toString()
     }
 
     private fun parseItemSpec(obj: JsonObject?, lookup: (String) -> ItemType?): NanoItemSpec? {

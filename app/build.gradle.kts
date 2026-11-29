@@ -12,8 +12,8 @@ android {
         applicationId = "com.meridian11.books.bentobar"
         minSdk = 37
         targetSdk = 37
-        versionCode = 37
-        versionName = "2.3.1-notch.3"
+        versionCode = 38
+        versionName = "2.3.1-notch.4"
     }
 
     // Release signing from ~/.config/bentobar (never committed). Absent -> unsigned release build.
@@ -37,7 +37,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         // A debug build also offers the pseudolocales en-XA and ar-XB, which show text that was built in code and a layout that doesn't mirror.
         debug { isPseudoLocalesEnabled = true }

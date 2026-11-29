@@ -23,9 +23,8 @@ class NanoRulesTest {
         val now = LocalDateTime.of(2026, 11, 28, 21, 30)
         val p = NanoRules.prompt("add a countdown to Christmas on the left", sampleCatalog, now)
         assertTrue(p.contains("2026-11-28 21:30"))
-        assertTrue(p.contains("- caffeine: Keep awake"))
-        assertTrue(p.contains("[canBeActive]"))
-        assertTrue(p.contains("User request: add a countdown to Christmas on the left"))
+        assertTrue(p.contains("caffeine(Keep awake)"))
+        assertTrue(p.contains("User: add a countdown to Christmas on the left"))
     }
 
     @Test fun parsesNaturalLanguageSearchMatches() {
@@ -142,6 +141,26 @@ class NanoRulesTest {
         assertTrue(NanoRules.parse("not json at all").isEmpty)
         assertTrue(NanoRules.parse("{broken").isEmpty)
         assertTrue(NanoRules.parse("").isEmpty)
+    }
+
+    @Test fun extractsFirstBalancedObjectWhenModelAppendsExtraExamples() {
+        val raw = """{"matches":["countdown"],"create":[{"type":"countdown","options":{"label":"Christmas","at":"2026-12-25 00:00"}}]}
+Example 4: User: weather -> {"matches":["weather"],"create":[]}"""
+        val res = NanoRules.parse(raw)
+        assertEquals(listOf("countdown"), res.matches)
+        assertEquals(1, res.create.size)
+        assertEquals("Christmas", res.create.single().options["label"])
+    }
+
+    @Test fun repairsMissingClosingArrayBracketFromOnDeviceModel() {
+        // Real output observed from on-device Gemini Nano: omitted `]` before final `}`.
+        val raw = """{"matches":["countdown"],"create":[{"type":"countdown","area":"center","options":{"label":"Christmas"}}}"""
+        val res = NanoRules.parse(raw)
+        assertEquals(listOf("countdown"), res.matches)
+        assertEquals(1, res.create.size)
+        assertEquals("countdown", res.create.single().type)
+        assertEquals(Position.CENTER, res.create.single().area)
+        assertEquals("Christmas", res.create.single().options["label"])
     }
 
     @Test fun toItemConfigMergesDefaultsAndResolvesArea() {

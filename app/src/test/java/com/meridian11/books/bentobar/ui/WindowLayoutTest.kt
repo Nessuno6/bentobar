@@ -100,7 +100,7 @@ class WindowLayoutTest {
 
     @Test fun theTabsAreBarLookSetupAndAbout() {
         // Adding is the Bar page's library: there is no page for it, and so no tab.
-        assertEquals(listOf(Page.BAR, Page.LOOK, Page.SETUP, Page.ABOUT), tabs)
+        assertEquals(listOf(Page.BAR, Page.LOOK, Page.SETUP, Page.ABOUT, Page.SEARCH, Page.NANO), tabs)
         assertEquals("every page has its tab", Page.entries.toSet(), tabs.toSet())
     }
 }

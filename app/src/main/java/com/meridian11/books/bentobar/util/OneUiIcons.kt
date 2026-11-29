@@ -42,6 +42,7 @@ object OneUiIcons {
         Sym.ARROW_DOWNWARD to "arrow_downward",
         Sym.ARROW_FORWARD to "arrow_forward",
         Sym.ARROW_UPWARD to "arrow_upward",
+        Sym.AUTO_AWESOME to "auto_awesome",
         Sym.AUTORENEW to "autorenew",
         Sym.AVG_PACE to "avg_pace",
         Sym.BACKSPACE to "backspace",

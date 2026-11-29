@@ -1,9 +1,11 @@
 package com.meridian11.books.bentobar.ai
 
+import android.util.Log
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
+import com.meridian11.books.bentobar.BuildConfig
 import com.meridian11.books.bentobar.data.NanoCatalogEntry
 import com.meridian11.books.bentobar.data.NanoResult
 import com.meridian11.books.bentobar.data.NanoRules
@@ -49,7 +51,9 @@ class NanoClient {
     private fun model(): GenerativeModel? {
         client?.let { return it }
         return synchronized(this) {
-            client ?: runCatching { Generation.getClient() }.getOrNull()?.also { client = it }
+            client ?: runCatching { Generation.getClient() }
+                .onFailure { Log.w("BentoBar", "nano client init failed: ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrNull()?.also { client = it }
         }
     }
 
@@ -57,12 +61,16 @@ class NanoClient {
     suspend fun checkAvailability(): NanoAvailability = withContext(Dispatchers.Default) {
         val m = model() ?: return@withContext NanoAvailability.UNAVAILABLE
         runCatching {
-            when (m.checkStatus()) {
+            val st = m.checkStatus()
+            Log.i("BentoBar", "nano status=$st")
+            when (st) {
                 FeatureStatus.AVAILABLE -> NanoAvailability.AVAILABLE
                 FeatureStatus.DOWNLOADABLE -> NanoAvailability.DOWNLOADABLE
                 FeatureStatus.DOWNLOADING -> NanoAvailability.DOWNLOADING
                 else -> NanoAvailability.UNAVAILABLE
             }
+        }.onFailure {
+            Log.w("BentoBar", "nano checkStatus failed: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrDefault(NanoAvailability.UNAVAILABLE)
     }
 
@@ -103,8 +111,10 @@ class NanoClient {
             val prompt = NanoRules.prompt(q, catalog, now)
             val response = m.generateContent(prompt)
             val rawText = response.candidates.firstOrNull()?.text.orEmpty()
+            if (BuildConfig.DEBUG) Log.d("BentoBar", "nano raw(${rawText.length}): ${rawText.take(300)}")
             NanoQueryOutcome.Ok(NanoRules.parse(rawText))
         } catch (t: Throwable) {
+            if (BuildConfig.DEBUG) Log.w("BentoBar", "nano failed: ${t.javaClass.simpleName}: ${t.message}")
             NanoQueryOutcome.Failed(t.message)
         }
     }

@@ -1,6 +1,8 @@
 package com.meridian11.books.bentobar.bar
 
 import android.graphics.Rect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -268,11 +270,17 @@ fun Strip(
     /** The pill's corner radius in px, parallel to the screen's corner (a phone's bar); negative: a capsule's round ends. */
     cornerPx: Float = -1f,
 ) {
-    val pillBg = when (look.pill) {
+    // In-place 300 ms Compose color animation inside the already-attached overlay window (no teardown or relayout).
+    val colorSpec = Motion.spec(tween<Color>(300))
+    val animFg by animateColorAsState(look.fg, colorSpec, label = "strip-fg")
+    val animBg by animateColorAsState(look.background, colorSpec, label = "strip-bg")
+    val targetPillBg = when (look.pill) {
         Pill.NONE -> Color.Transparent
         Pill.SUBTLE -> look.fg.copy(alpha = 0.12f)
         Pill.SOLID -> if (look.lightText) Color(0xE6202124) else Color(0xE6F1F3F4)
     }
+    val pillBg by animateColorAsState(targetPillBg, colorSpec, label = "strip-pill")
+    val liveLook = look.copy(fg = animFg, background = animBg)
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     // The strip's two ends in px, as the padding below rounds them.
     val ends = with(androidx.compose.ui.platform.LocalDensity.current) { STRIP_PILL_PADDING.roundToPx() }
@@ -347,14 +355,14 @@ fun Strip(
             .background(pillBg)
             // Over the strip's own pill and under every item (an alert's red capsule is drawn over it). Its place is
             // read here, at draw time, so a frame of its way draws it again and recomposes nothing.
-            .drawBehind { with(glow) { draw(look.fg) } }
+            .drawBehind { with(glow) { draw(liveLook.fg) } }
             // Without a pill the ends are only room for the highlight: with nothing listed the strip stays 0 wide, and its
             // window a pixel wide while it is invisible ([StripContent] says when that is).
             .padding(horizontal = if (look.pill == Pill.NONE && visible.isEmpty() && revealed.isEmpty() && !showChevron) 0.dp else STRIP_PILL_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val chevron: @Composable () -> Unit = {
-            if (showChevron) Chevron(expanded, chevronOnLeft, look, events, glow)
+            if (showChevron) Chevron(expanded, chevronOnLeft, liveLook, events, glow)
         }
         val items = if (chevronOnLeft) revealed + visible else visible + revealed
         if (chevronOnLeft) chevron()
@@ -364,7 +372,7 @@ fun Strip(
             onDropped = { ids -> glow.dropped(ids); ids.forEach(events::gone); onOverflow(ids) }) {
             // key(): remembered state (hover, held width) belongs to the item, not to its position,
             // or an item popping in would inherit its neighbour's width.
-            items.forEach { androidx.compose.runtime.key(it.item.id) { CompositionLocalProvider(LocalLayoutDirection provides real) { ItemView(it, look, events, glow) } } }
+            items.forEach { androidx.compose.runtime.key(it.item.id) { CompositionLocalProvider(LocalLayoutDirection provides real) { ItemView(it, liveLook, events, glow) } } }
         }
         if (!chevronOnLeft) chevron()
     } }

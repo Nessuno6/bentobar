@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:locale="en">
+    <string name="item_nano_title">Gemini Nano</string>
+    <string name="item_nano_desc">Search and create bar items on device</string>
+    <string name="nano_nav_search">Search</string>
+    <string name="nano_page_search">Search items</string>
+    <string name="nano_nav_tab">Nano</string>
+    <string name="nano_page_tab">Gemini Nano</string>
+    <string name="nano_search_subtitle">Natural-language search for bar items</string>
+    <string name="nano_toggle_build">Ask Gemini Nano to build</string>
+    <string name="nano_build_hint">Describe what to add to your bar…</string>
     <string name="nano_ask">Ask Gemini Nano</string>
     <string name="nano_asking">Thinking on device…</string>
     <string name="nano_download">Download Gemini Nano</string>
@@ -12,4 +21,11 @@
     <string name="nano_no_match">Gemini Nano found no matching items for that request.</string>
     <string name="nano_failed">Could not run Gemini Nano right now.</string>
     <string name="nano_filter_hint">Filter or describe what to add</string>
+    <string name="nano_menu_subtitle">On-device search &amp; item builder</string>
+    <string name="nano_menu_added">Added %1$s to your bar</string>
+    <string name="nano_menu_added_many">Added %1$d items to your bar</string>
+    <string name="nano_menu_unavailable">Gemini Nano is unavailable on this device. Keyword search still works.</string>
+    <string name="nano_chip_christmas">Add countdown to Christmas</string>
+    <string name="nano_chip_tokyo">Put Tokyo clock in middle</string>
+    <string name="nano_chip_awake">Keep screen awake</string>
 </resources>

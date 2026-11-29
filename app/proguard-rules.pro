@@ -13,3 +13,11 @@
 -keep class com.google.ambient.crossdevice.** { *; }
 -keep class com.google.android.gms.dtdi.** { *; }
 -dontwarn com.google.ambient.crossdevice.**
+
+# On-device Gemini Nano via ML Kit GenAI Prompt API and Android AICore (AIDL / reflection).
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_genai_prompt.** { *; }
+-keep class com.google.android.gms.internal.mlkit_genai_common.** { *; }
+-keep class com.google.android.apps.aicore.** { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.apps.aicore.**

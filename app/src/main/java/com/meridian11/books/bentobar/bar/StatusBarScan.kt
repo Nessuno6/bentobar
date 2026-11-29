@@ -159,30 +159,56 @@ object StatusBarScan {
     private val answers = Executors.newSingleThreadExecutor()
 
     /**
-     * A reading: a screenshot of the status bar window only, its pixels read for [ColorReader]. [done] gets the colours
-     * (null: the picture gave none), or the code of Android's refusal as its second argument.
+     * Fast in-memory GPU HardwareBuffer reading of the status bar window: calls
+     * [AccessibilityService.takeScreenshotOfWindow] over Binder, reads 20 pixels along the status bar
+     * strip to the left and right of the notch/center on the background thread, computes median luminance
+     * with hysteresis (0.46 / 0.54), and releases the buffer immediately. When the bar window itself is
+     * see-through over the wallpaper, falls back to the clock glyph pixels.
      */
-    fun shoot(service: AccessibilityService, s: BarSnapshot, done: (BarColors?, Int?) -> Unit) {
+    fun shoot(
+        service: AccessibilityService,
+        s: BarSnapshot,
+        wasLight: Boolean? = null,
+        done: (BarColors?, Int?) -> Unit,
+    ) {
         service.takeScreenshotOfWindow(s.windowId, answers, object : AccessibilityService.TakeScreenshotCallback {
-            override fun onSuccess(r: AccessibilityService.ScreenshotResult) { done(runCatching { barColors(r, s) }.getOrNull(), null) }
-            override fun onFailure(code: Int) { done(null, code) }
+            override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                done(runCatching { stripColors(r, s, wasLight) }.getOrNull(), null)
+            }
+            override fun onFailure(code: Int) {
+                done(null, code)
+            }
         })
     }
 
-    /** The pixels around the clock (the whole bar when no clock was found), as [BarPixels] reads them. */
-    private fun barColors(r: AccessibilityService.ScreenshotResult, s: BarSnapshot): BarColors? {
+    /** Samples 20 pixels along the status bar strip from the live GPU HardwareBuffer and releases it immediately. */
+    private fun stripColors(r: AccessibilityService.ScreenshotResult, s: BarSnapshot, wasLight: Boolean?): BarColors? {
         val hb = r.hardwareBuffer
         val bmp = try {
-            Bitmap.wrapHardwareBuffer(hb, r.colorSpace)?.let { wrapped -> wrapped.copy(Bitmap.Config.ARGB_8888, false).also { wrapped.recycle() } }
-        } finally { hb.close() }
+            Bitmap.wrapHardwareBuffer(hb, r.colorSpace)?.let { wrapped ->
+                wrapped.copy(Bitmap.Config.ARGB_8888, false).also { wrapped.recycle() }
+            }
+        } finally {
+            hb.close()
+        }
         bmp ?: return null
         try {
+            val y = (bmp.height / 2).coerceIn(0, bmp.height - 1)
+            val xs = BarPixels.stripSampleXs(bmp.width)
+            val px = IntArray(xs.size) { i -> bmp.getPixel(xs[i], y) }
+            // When the status bar window itself is opaque, the 20-pixel median + hysteresis decides immediately.
+            val opaqueCount = px.count { (it ushr 24) >= 200 }
+            if (opaqueCount >= px.size / 2) {
+                BarPixels.fromStripPixels(px, wasLight)?.let { return it }
+            }
+            // Transparent status bar window (glyphs over wallpaper): read the clock glyphs.
             val area = (s.clock ?: s.bar).rect().apply { offset(-s.bar.left, -s.bar.top) }
-            // A clock box outside the picture (the bar changed size since the scan): read all of it.
             if (!area.intersect(0, 0, bmp.width, bmp.height)) area.set(0, 0, bmp.width, bmp.height)
-            val px = IntArray(area.width() * area.height())
-            bmp.getPixels(px, 0, area.width(), area.left, area.top, area.width(), area.height())
-            return BarPixels.colors(px, area.width())
-        } finally { bmp.recycle() }
+            val clockPx = IntArray(area.width() * area.height())
+            bmp.getPixels(clockPx, 0, area.width(), area.left, area.top, area.width(), area.height())
+            return BarPixels.colors(clockPx, area.width())
+        } finally {
+            bmp.recycle()
+        }
     }
 }

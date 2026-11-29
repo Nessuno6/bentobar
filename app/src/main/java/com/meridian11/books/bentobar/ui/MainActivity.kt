@@ -50,6 +50,8 @@ enum class Page(@androidx.annotation.StringRes val label: Int, @androidx.annotat
     LOOK(R.string.nav_look, R.string.page_look),
     SETUP(R.string.nav_setup, R.string.page_setup),
     ABOUT(R.string.nav_about, R.string.page_about),
+    SEARCH(R.string.nano_nav_search, R.string.nano_page_search),
+    NANO(R.string.nano_nav_tab, R.string.nano_page_tab),
 }
 
 /**
@@ -282,6 +284,8 @@ class MainActivity : ComponentActivity() {
                     Page.LOOK -> LookPage()
                     Page.SETUP -> SetupPage(setup, consent == Store.Consent.DECLINED, wontAsk, onTurnOn = ::turnOn)
                     Page.ABOUT -> AboutPage()
+                    Page.SEARCH -> SearchPage()
+                    Page.NANO -> NanoPage()
                 }
             }
             // Last, so it's drawn over the page (in a Box, later children are on top).

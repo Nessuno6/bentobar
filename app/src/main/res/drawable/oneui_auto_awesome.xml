@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Galaxy AI style four-pointed star cluster: primary star + two smaller accent stars -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11.5,3.5 C12.1,7.9 14.1,9.9 18.5,10.5 C14.1,11.1 12.1,13.1 11.5,17.5 C10.9,13.1 8.9,11.1 4.5,10.5 C8.9,9.9 10.9,7.9 11.5,3.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.5,14.2 C18.8,16.1 19.6,16.9 21.5,17.2 C19.6,17.5 18.8,18.3 18.5,20.2 C18.2,18.3 17.4,17.5 15.5,17.2 C17.4,16.9 18.2,16.1 18.5,14.2 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.5,14.5 C5.75,16.0 6.4,16.65 7.9,16.9 C6.4,17.15 5.75,17.8 5.5,19.3 C5.25,17.8 4.6,17.15 3.1,16.9 C4.6,16.65 5.25,16.0 5.5,14.5 Z" />
+</vector>

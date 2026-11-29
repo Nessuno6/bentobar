@@ -80,6 +80,27 @@ class BarPixelsTest {
         assertNull(BarPixels.colors(IntArray(0), w))
     }
 
+    @Test fun medianLuminanceAndHysteresisPreventBorderlineFlicker() {
+        // 20 dark pixels -> light text (dark bar)
+        val darkPx = IntArray(20) { 0xFF101010.toInt() }
+        assertEquals(0xFFFFFF, rgb(BarPixels.fromStripPixels(darkPx, wasLight = true)!!.text))
+        // 20 light pixels -> dark text (light bar)
+        val lightPx = IntArray(20) { 0xFFF2F2F2.toInt() }
+        assertEquals(Contrast.DARK_TEXT.toArgb() and 0xFFFFFF, rgb(BarPixels.fromStripPixels(lightPx, wasLight = false)!!.text))
+        // Borderline gray (luminance ~0.50, inside 0.46..0.54 dead-band) preserves previous state
+        val midPx = IntArray(20) { 0xFF808080.toInt() }
+        assertEquals(Contrast.DARK_TEXT.toArgb() and 0xFFFFFF, rgb(BarPixels.fromStripPixels(midPx, wasLight = true)!!.text))
+        assertEquals(0xFFFFFF, rgb(BarPixels.fromStripPixels(midPx, wasLight = false)!!.text))
+        // Outliers don't sway the median (3 bright icons among 17 dark pixels stays dark)
+        val mixed = IntArray(20) { if (it < 3) WHITE else BLACK }
+        assertEquals(0xFFFFFF, rgb(BarPixels.fromStripPixels(mixed, wasLight = true)!!.text))
+        // 20 sample X coordinates stay in bounds and split left/right of center
+        val xs = BarPixels.stripSampleXs(1080)
+        assertEquals(20, xs.size)
+        assertTrue(xs.all { it in 0 until 1080 })
+        assertTrue(xs[9] < 540 && xs[10] > 540)
+    }
+
     private companion object {
         const val WHITE = 0xFFFFFFFF.toInt()
         const val BLACK = 0xFF000000.toInt()

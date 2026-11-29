@@ -276,16 +276,18 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
                 Page.LOOK -> Sym.PALETTE
                 Page.SETUP -> Sym.TUNE
                 Page.ABOUT -> Sym.INFO
+                Page.SEARCH -> Sym.SEARCH
+                Page.NANO -> Sym.AUTO_AWESOME
             }
             Box(
                 Modifier
                     .recoil(interaction, 0.96f)
-                    .widthIn(min = 64.dp)
+                    .widthIn(min = 52.dp)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(if (chosen) selectedBg else Color.Transparent, CircleShape)
                     .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
