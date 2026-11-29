@@ -79,13 +79,16 @@ object BarPixels {
         return out
     }
 
-    /** Converts 20 sampled strip pixels + previous [wasLight] state into [BarColors] using median luminance + hysteresis. */
+    /**
+     * Converts 20 sampled strip pixels + previous [wasLight] state into [BarColors] using median luminance + hysteresis.
+     * Leaves [BarColors.background] null so [Contrast.resolve] preserves the hysteresis decision without
+     * overriding borderline mid-gray wallpapers.
+     */
     fun fromStripPixels(pixels: IntArray, wasLight: Boolean?): BarColors? {
         val med = medianLuminance(pixels) ?: return null
         val light = isLightBar(med, wasLight)
         val text = if (light) Contrast.DARK_TEXT else Color.White
-        val bg = average(pixels.toList())
-        return BarColors(text = text, background = bg)
+        return BarColors(text = text, background = null)
     }
 
     /**

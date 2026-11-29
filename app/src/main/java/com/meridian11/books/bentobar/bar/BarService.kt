@@ -653,7 +653,7 @@ class BarController(private val service: AccessibilityService, val displayId: In
         if (d.show) {
             showing = true
             place(s!!, screenW)
-            // A new status bar window can look different (see ColorReader.readSoon for the other causes).
+            // A new status bar window or settled neighbour window: routed into the unified 180 ms debounced scheduler.
             if (d.read == BarRules.Read.NEW_BAR_WINDOW) colors.readSoon(ColorWatch.Cause.QUICK, 250)
             else if (d.read == BarRules.Read.WINDOWS_MOVED) colors.windowsMoved()
         } else {
@@ -737,6 +737,7 @@ class BarController(private val service: AccessibilityService, val displayId: In
             // Back on screen (after a full-screen app, the lock screen, a covering panel): the bar may
             // look different now, or only in a while (after an unlock it kept the lock screen's look for
             // seconds), and a reading owed while hidden is taken here.
+            // Strip just returned to screen (unlock, wake, fullscreen exit): routed into the unified debounced scheduler.
             colors.readSoon(ColorWatch.Cause.SLOW, 250)
             if (desk) Ticker.start(who) else Ticker.start("bar")
             Log.i(tag, "bar shown: bar=${s.bar.toShortString()} free=${s.free.toShortString()} [${s.summary}]")

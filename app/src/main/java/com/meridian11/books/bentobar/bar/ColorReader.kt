@@ -17,9 +17,10 @@ import com.meridian11.books.bentobar.data.TextSize
 import com.meridian11.books.bentobar.data.spacingDp
 
 /**
- * The strip's colours: when the status bar is read ([ColorWatch] says), what a reading makes of the strip's look,
- * and the theme and wallpaper hints when there is no reading. The screenshot itself is asked for through [shoot], at
- * the accessibility edge ([StatusBarScan.shoot]): this class names none of that API.
+ * The strip's colours: unified, event-driven color sampling with a single debounced scheduler
+ * (no polling loop and no competing schedulers). Respects Android's minimum screenshot interval
+ * ([MIN_SHOT_GAP_MS]), preserves hysteresis ([lastLightBar]) across readings, and optionally takes
+ * one settle re-check ([SETTLE_RECHECK_MS]) when a transparent bar's clock hasn't finished fading yet.
  */
 internal class ColorReader(
     private val context: Context,
@@ -43,8 +44,12 @@ internal class ColorReader(
     private var sampled: BarColors? = null
     private var lastLightBar: Boolean? = null
     private var lastColor: ColorMode? = null
+    private var lastShotAt = 0L
+    private var inFlight = false
+    private var owedOnShow = false
+    private var pendingFollowUp = false
+    private var consecutiveNothing = 0
     private val sample = Runnable { sampleColor() }
-    private val debounced = Runnable { sampleColor() }
 
     /** Read by the strip's composition. */
     val look = mutableStateOf(StripLook(Color.White, true, TextSize.DEFAULT, 10.dp, Pill.NONE))
@@ -59,153 +64,138 @@ internal class ColorReader(
     fun stop() {
         runCatching { WallpaperManager.getInstance(context).removeOnColorsChangedListener(wallpaper) }
         main.removeCallbacks(sample)
-        main.removeCallbacks(debounced)
-        main.removeCallbacks(keepChecking)
-        nextCheck = Long.MAX_VALUE
-    }
-
-    /** Event-driven 180 ms debounced color check (no polling loop). */
-    fun scheduleDebounced(delayMs: Long = FAST_DEBOUNCE_MS) {
-        if (!facts.started || !facts.onScreen || !Store.config.value.color.reads) return
-        if (facts.empty) return watch.owe(ColorWatch.Cause.QUICK)
-        main.removeCallbacks(debounced)
-        main.postDelayed(debounced, delayMs)
-    }
-
-    /** The layout changed: colour back to "Match the status bar" (or its opposite) means reading the bar again (nothing else would until it changes). */
-    fun onConfig() {
-        Store.config.value.color.let { if (it != lastColor) { if (it.reads && lastColor != null) scheduleDebounced(100); lastColor = it } }
+        pendingFollowUp = false
+        owedOnShow = false
     }
 
     /**
-     * Asks for colour readings after something that can change the bar's look. A reading is a
-     * screenshot of SystemUI's status bar WINDOW only (its own surface, no app content), read at the
-     * clock ([BarPixels]). On some devices that surface is glyphs on transparent; on others it's opaque
-     * while an app is maximized (white glyphs on black) and see-through over the wallpaper otherwise.
-     *
-     * The bar gives no sign when it changes, and it changes late, so one cause is followed by a few
-     * readings spread over the time the bar may take ([ColorWatch]): two within a second and a half
-     * after a change of windows or of the wallpaper, six over ten seconds when the strip comes back on
-     * screen or the theme or the display changed. Causes that keep coming are held to a budget there.
-     *
-     * Readings are taken only while the strip is on screen; a cause while it's hidden waits until the
-     * strip shows ([BarController] asks then). The causes are the moments the bar can change: a new status bar
-     * window, the strip coming back on screen, a window settling against the bar's lower edge or under
-     * it, or leaving ([BarController]'s look at the windows), a theme, display or wallpaper change, and switching back to "Match the
-     * status bar". Never on a timer: an accessibility service taking screenshots every 30 s looks like
-     * screen capture to Android's threat detection.
+     * Unified event-driven debounced color check (~180 ms default).
+     * Cancels any previously queued check and enforces [MIN_SHOT_GAP_MS] so back-to-back events
+     * never collide with Android's screenshot rate limit.
      */
-    fun readSoon(cause: ColorWatch.Cause, firstMs: Long) {
-        if (!facts.started || !facts.onScreen) return
-        // Not while no strip is on view (nothing to draw, or not measured yet): the reading waits until one is ([ColorWatch.pause]).
-        if (facts.empty) return watch.owe(cause)
-        watch.cause(cause, SystemClock.uptimeMillis(), firstMs)
-        arm()
+    fun scheduleDebounced(delayMs: Long = FAST_DEBOUNCE_MS, followUp: Boolean = true) {
+        if (!facts.started || !facts.onScreen || !Store.config.value.color.reads) return
+        if (facts.empty) {
+            owedOnShow = true
+            return
+        }
+        pendingFollowUp = followUp && Store.config.value.keepChecking
+        val now = SystemClock.uptimeMillis()
+        val gapLeft = (lastShotAt + MIN_SHOT_GAP_MS - now).coerceAtLeast(0L)
+        val wait = maxOf(delayMs, gapLeft)
+        main.removeCallbacks(sample)
+        main.postDelayed(sample, wait)
     }
 
-    /** A window settled against the bar or under it, or left. */
-    fun windowsMoved() { watch.windowsMoved(SystemClock.uptimeMillis()); arm() }
+    /** Event trigger from [BarService] (new bar window, strip back on screen): routed into the unified debounced scheduler. */
+    fun readSoon(@Suppress("UNUSED_PARAMETER") cause: ColorWatch.Cause, firstMs: Long = FAST_DEBOUNCE_MS) =
+        scheduleDebounced(firstMs.coerceAtMost(FAST_DEBOUNCE_MS), followUp = true)
 
-    /** The strip left the screen: what was still to be read no longer matters, and its return asks again. */
-    fun stripLeft() { watch.clear(); main.removeCallbacks(sample); main.removeCallbacks(debounced) }
+    /** Neighbour window settled or left: routed into the unified debounced scheduler. */
+    fun windowsMoved() = scheduleDebounced(FAST_DEBOUNCE_MS, followUp = true)
 
-    /** No strip on view any more: no readings; one on view again: the readings owed meanwhile, or two quick ones. */
+    /** The layout changed: colour back to "Match the status bar" (or its opposite) reads the bar right away. */
+    fun onConfig() {
+        Store.config.value.color.let {
+            if (it != lastColor) {
+                if (it.reads && lastColor != null) scheduleDebounced(100L, followUp = true)
+                lastColor = it
+            }
+        }
+    }
+
+    /** The strip left the screen: cancel any pending reading; its return will ask again. */
+    fun stripLeft() { watch.clear(); main.removeCallbacks(sample); pendingFollowUp = false; owedOnShow = false }
+
+    /** No strip on view any more: pause readings; back on view: run any owed reading. */
     fun contentChanged(empty: Boolean) {
         if (!facts.started || !facts.onScreen) return
-        if (empty) watch.pause() else watch.resume(SystemClock.uptimeMillis(), 250)
-        arm()
-    }
-
-    /** Times the next reading [watch] has to come, if any. */
-    private fun arm() {
-        main.removeCallbacks(sample)
-        watch.due(SystemClock.uptimeMillis())?.let { main.postDelayed(sample, it) }
+        if (empty) {
+            main.removeCallbacks(sample)
+            owedOnShow = true
+        } else if (owedOnShow) {
+            owedOnShow = false
+            scheduleDebounced(FAST_DEBOUNCE_MS, followUp = true)
+        }
     }
 
     /** A reading out of turn, for the test hook. */
     fun sampleNow() = sampleColor()
 
-    /** A reading; [check] when it is "Keep checking the status bar"'s, not one a cause asked for. */
-    private fun sampleColor(check: Boolean = false) {
-        if (!facts.started || !facts.onScreen || !facts.interactive) return watch.clear()
-        if (facts.empty) return watch.pause()
+    private fun sampleColor() {
+        if (!facts.started || !facts.onScreen || !facts.interactive) {
+            pendingFollowUp = false
+            return
+        }
+        if (facts.empty) {
+            owedOnShow = true
+            return
+        }
         val s = facts.snapshot
-        if (s == null || !Store.config.value.color.reads) { watch.clear(); return applyLook() }
-        watch.taken(SystemClock.uptimeMillis(), check)
+        if (s == null || !Store.config.value.color.reads) {
+            pendingFollowUp = false
+            return applyLook()
+        }
+        if (inFlight) {
+            // One shot is already in progress; re-queue once after the minimum interval.
+            main.removeCallbacks(sample)
+            main.postDelayed(sample, MIN_SHOT_GAP_MS)
+            return
+        }
+        inFlight = true
+        lastShotAt = SystemClock.uptimeMillis()
+        val allowFollowUp = pendingFollowUp
+        pendingFollowUp = false
         shoot(s, lastLightBar) { colors, failed ->
-            // A result can arrive after stop(): it mustn't paint a strip that's gone.
-            if (failed == null) main.post { if (facts.started) onSample(colors, check) }
-            else main.post { if (facts.started) { if (!check) Log.i(tag, "status bar colour sample failed ($failed)"); onSample(null, check) } }
+            main.post {
+                inFlight = false
+                if (!facts.started) return@post
+                if (failed != null) {
+                    Log.i(tag, "status bar colour sample failed ($failed)")
+                    onSample(null, allowFollowUp)
+                } else {
+                    onSample(colors, allowFollowUp)
+                }
+            }
         }
     }
 
-    /**
-     * "Keep checking the status bar": the bar changes its colours with no event (an app turning its page dark, a
-     * system that tints the bar its own way), so while the strip shows and reads the bar, it is read on a timer
-     * whenever no series a cause asked for is under way: every second for a while after anything moved, every four
-     * seconds once all is still ([ColorWatch.checkEvery]).
-     */
-    private val keepChecking = object : Runnable {
-        override fun run() {
-            nextCheck = Long.MAX_VALUE
-            if (!checking()) return
-            val now = SystemClock.uptimeMillis()
-            if (facts.onScreen && !facts.empty && facts.interactive && watch.idle(now)) sampleColor(check = true)
-            val next = ColorWatch.checkEvery(now - stirred)
-            main.postDelayed(this, next); nextCheck = now + next
-        }
-    }
-
-    /** When something last moved that can change the bar's look. */
-    private var stirred = 0L
-    private var nextCheck = Long.MAX_VALUE
-
-    private fun checking() = Store.config.value.let { facts.started && it.keepChecking && it.color.reads }
-
-    /** Something moved: quick checks for a while, the next one [firstMs] from now unless one is due sooner. */
-    fun stir(firstMs: Long) {
-        val now = SystemClock.uptimeMillis()
-        stirred = now
-        if (!checking() || now + firstMs >= nextCheck) return
-        main.removeCallbacks(keepChecking)
-        main.postDelayed(keepChecking, firstMs); nextCheck = now + firstMs
-    }
-
-    /** Starts or stops [keepChecking] as the settings say. */
-    private fun armChecks() {
-        main.removeCallbacks(keepChecking); nextCheck = Long.MAX_VALUE
-        if (checking()) stir(ColorWatch.CHECK_FAST_MS)
-    }
-
-    /**
-     * A reading, or null for none (the screenshot failed, or the bar was caught fading and had nothing
-     * opaque to read). No reading keeps the colours the strip has; after three in a row the strip uses
-     * the theme and wallpaper hints rather than a reading of how the bar looked before. [watch] says
-     * whether another reading follows.
-     */
-    private fun onSample(c: BarColors?, check: Boolean = false) {
+    private fun onSample(c: BarColors?, allowFollowUp: Boolean) {
         val result = ColorWatch.result(sampled, c)
-        if (result == ColorWatch.Result.CHANGED) {
-            sampled = c
-            c?.text?.let { lastLightBar = it == Contrast.DARK_TEXT }
-            applyLook()
-            stirred = SystemClock.uptimeMillis()
+        when (result) {
+            ColorWatch.Result.CHANGED -> {
+                consecutiveNothing = 0
+                sampled = c
+                c?.text?.let { lastLightBar = it == Contrast.DARK_TEXT }
+                applyLook()
+            }
+            ColorWatch.Result.SAME -> {
+                consecutiveNothing = 0
+            }
+            ColorWatch.Result.NOTHING -> {
+                consecutiveNothing++
+                if (consecutiveNothing >= GIVE_UP) {
+                    if (Store.config.value.keepChecking && sampled != null) {
+                        Log.i(tag, "no status bar colour reading, keeping the last one")
+                    } else {
+                        Log.i(tag, "no status bar colour reading, using theme and wallpaper hints")
+                        sampled = null
+                        lastLightBar = null
+                        applyLook()
+                    }
+                }
+            }
         }
-        // The strip left the screen while the screenshot was on its way: its return asks again.
         if (!facts.onScreen) return
-        // A check that saw the same, or nothing (the next check comes anyway, and three of them mustn't make the
-        // strip guess from the wallpaper): nothing to do or log. A change is followed up as any reading's is.
-        if (check && result != ColorWatch.Result.CHANGED) return
-        if (watch.read(SystemClock.uptimeMillis(), result)) {
-            // With checks running, a bar read well before keeps its colours: a guess from the theme and the wallpaper was
-            // the wrong colour as often as not, and the next check that reads something puts the strip right anyway.
-            if (Store.config.value.keepChecking && sampled != null) Log.i(tag, "no status bar colour reading, keeping the last one")
-            else { Log.i(tag, "no status bar colour reading, using theme and wallpaper hints"); sampled = null; applyLook() }
+        // Single settle re-check (~380 ms later) when the first fast read saw no change yet
+        // (e.g. a transparent One UI status bar whose clock hadn't finished fading at +180 ms).
+        if (allowFollowUp && result != ColorWatch.Result.CHANGED) {
+            scheduleDebounced(SETTLE_RECHECK_MS, followUp = false)
         }
-        arm()
-        // Every reading is logged: a strip in the wrong colour can then be traced in a device's log.
-        Log.i(tag, "read${if (check) " (check)" else ""} ${c?.let { "text=${it.text?.let(::hex)} bg=${it.background?.let(::hex)}" } ?: "nothing"} (${result.name.lowercase()}), " +
-            (watch.due(SystemClock.uptimeMillis())?.let { "next in $it ms" } ?: "no more"))
+        Log.i(
+            tag,
+            "read ${c?.let { "text=${it.text?.let(::hex)} bg=${it.background?.let(::hex)}" } ?: "nothing"} (${result.name.lowercase()})",
+        )
     }
 
     /** No sample: a dark system theme means a dark bar on Googlebooks; otherwise the wallpaper decides. */
@@ -235,7 +225,12 @@ internal class ColorReader(
     private fun hex(c: Color) = "#%06X".format(java.util.Locale.ROOT, c.toArgb() and 0xFFFFFF)
 
     companion object {
-        /** Event-driven debounce delay (ms) so app/theme transitions settle before sampling once. */
+        /** Event-driven debounce delay (ms) so app/theme transitions settle before sampling. */
         const val FAST_DEBOUNCE_MS = 180L
+        /** Single follow-up delay (ms) if the first read caught a transparent status bar mid-fade. */
+        const val SETTLE_RECHECK_MS = 380L
+        /** Minimum spacing (ms) between Binder screenshot calls (Android rejects calls < 333 ms apart). */
+        const val MIN_SHOT_GAP_MS = 360L
+        private const val GIVE_UP = 3
     }
 }
