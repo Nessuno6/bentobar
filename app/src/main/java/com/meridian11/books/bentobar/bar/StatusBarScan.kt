@@ -201,14 +201,25 @@ object StatusBarScan {
             if (opaqueCount >= px.size / 2) {
                 BarPixels.fromStripPixels(px, wasLight)?.let { return it }
             }
-            // Transparent status bar window (glyphs over wallpaper): read the clock glyphs and drop any
-            // local chip/pill background (e.g. a green call timer chip) so Contrast.resolve never flips
-            // white bar text to dark based on a coloured chip behind the digits.
+            // Transparent status bar window (glyphs over wallpaper/app): read the clock glyphs.
+            // If s.clock landed inside an opaque coloured pill (e.g. a green call timer chip whose
+            // digits stay white even on a light app), sample the bare system glyphs on the right
+            // side of the bar (where the real clock & icons live) instead.
+            fun readBox(r: Rect): BarColors? {
+                if (r.width() <= 0 || r.height() <= 0) return null
+                val buf = IntArray(r.width() * r.height())
+                bmp.getPixels(buf, 0, r.width(), r.left, r.top, r.width(), r.height())
+                return BarPixels.colors(buf, r.width())
+            }
             val area = (s.clock ?: s.bar).rect().apply { offset(-s.bar.left, -s.bar.top) }
             if (!area.intersect(0, 0, bmp.width, bmp.height)) area.set(0, 0, bmp.width, bmp.height)
-            val clockPx = IntArray(area.width() * area.height())
-            bmp.getPixels(clockPx, 0, area.width(), area.left, area.top, area.width(), area.height())
-            return BarPixels.colors(clockPx, area.width())?.let { c -> if (c.text != null) c.copy(background = null) else c }
+            val fromClock = readBox(area)
+            if (fromClock != null && fromClock.background == null) return fromClock
+            // s.clock was an opaque pill/chip inside an otherwise transparent bar: read the right-side system glyphs.
+            val rightStart = (bmp.width * 3 / 4).coerceIn(0, (bmp.width - 1).coerceAtLeast(0))
+            val fromRight = readBox(Rect(rightStart, 0, bmp.width, bmp.height))
+            if (fromRight != null && fromRight.text != null) return fromRight.copy(background = null)
+            return fromClock?.let { c -> if (c.text != null) c.copy(background = null) else c }
         } finally {
             bmp.recycle()
         }

@@ -217,12 +217,17 @@ internal object BarRules {
         val holes = cutouts.filter { it.intersects(bar) }
         if (nodes.isEmpty() || nodes.first().children == 0) return BarSnapshot(windowId, bar, clear(bar, holes), null, NO_TREE)
         var spacer: Box? = null
-        var clock: Box? = null
+        var clockById: Box? = null
+        var clockFallback: Box? = null
         val parts = ArrayList<Box>()
         val names = StringBuilder()
         for (n in nodes) {
             if (isSpacer(n.id)) spacer = n.box
-            if (clock == null && n.text.isNotEmpty() && timeRe.containsMatchIn(n.text)) clock = n.box
+            if (n.text.isNotEmpty() && timeRe.containsMatchIn(n.text)) {
+                val idLow = n.id.lowercase()
+                if (clockById == null && "clock" in idLow) clockById = n.box
+                else if (clockFallback == null && "chip" !in idLow && "call" !in idLow) clockFallback = n.box
+            }
             // Leaf-ish pieces that take room: anything clickable or labelled that isn't the whole bar.
             val labelled = n.clickable || n.described || n.text.isNotEmpty()
             if (labelled && n.box.width() in 1 until bar.width() * 6 / 10 && n.box.height() > 0) {
@@ -230,6 +235,7 @@ internal object BarRules {
                 if (n.depth <= 6 && n.id.isNotEmpty()) names.append(n.id.substringAfterLast('/')).append(' ')
             }
         }
+        val clock = clockById ?: clockFallback
         val free = spacer?.takeIf { it.width() > 0 }?.let { clear(it, holes) } ?: widestGap(bar, parts + holes, inner = holes.isNotEmpty(), edge = edge ?: bar.height())
         return BarSnapshot(windowId, bar, free, clock, names.toString().trim(), spacer, cap(bar, parts, holes))
     }
