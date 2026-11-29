@@ -46,6 +46,8 @@ internal class ColorReader(
     private var lastColor: ColorMode? = null
     private var lastShotAt = 0L
     private var inFlight = false
+    private var inFlightSince = 0L
+    private var shotSeq = 0
     private var owedOnShow = false
     private var pendingFollowUp = false
     private var consecutiveNothing = 0
@@ -64,6 +66,9 @@ internal class ColorReader(
     fun stop() {
         runCatching { WallpaperManager.getInstance(context).removeOnColorsChangedListener(wallpaper) }
         main.removeCallbacks(sample)
+        inFlight = false
+        inFlightSince = 0L
+        shotSeq++
         pendingFollowUp = false
         owedOnShow = false
     }
@@ -136,18 +141,23 @@ internal class ColorReader(
             pendingFollowUp = false
             return applyLook()
         }
-        if (inFlight) {
+        val now = SystemClock.uptimeMillis()
+        if (inFlight && now - inFlightSince < IN_FLIGHT_TIMEOUT_MS) {
             // One shot is already in progress; re-queue once after the minimum interval.
             main.removeCallbacks(sample)
             main.postDelayed(sample, MIN_SHOT_GAP_MS)
             return
         }
+        if (inFlight) Log.w(tag, "status bar colour sample timed out; recovering")
         inFlight = true
-        lastShotAt = SystemClock.uptimeMillis()
+        inFlightSince = now
+        lastShotAt = now
+        val seq = ++shotSeq
         val allowFollowUp = pendingFollowUp
         pendingFollowUp = false
         shoot(s, lastLightBar) { colors, failed ->
             main.post {
+                if (seq != shotSeq) return@post
                 inFlight = false
                 if (!facts.started) return@post
                 if (failed != null) {
@@ -231,6 +241,8 @@ internal class ColorReader(
         const val SETTLE_RECHECK_MS = 380L
         /** Minimum spacing (ms) between Binder screenshot calls (Android rejects calls < 333 ms apart). */
         const val MIN_SHOT_GAP_MS = 360L
+        /** Safety timeout (ms) if Android drops a screenshot callback when the status bar window disappears. */
+        const val IN_FLIGHT_TIMEOUT_MS = 2_000L
         private const val GIVE_UP = 3
     }
 }

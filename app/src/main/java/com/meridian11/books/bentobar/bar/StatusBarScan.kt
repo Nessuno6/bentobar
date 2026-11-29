@@ -171,14 +171,18 @@ object StatusBarScan {
         wasLight: Boolean? = null,
         done: (BarColors?, Int?) -> Unit,
     ) {
-        service.takeScreenshotOfWindow(s.windowId, answers, object : AccessibilityService.TakeScreenshotCallback {
-            override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
-                done(runCatching { stripColors(r, s, wasLight) }.getOrNull(), null)
-            }
-            override fun onFailure(code: Int) {
-                done(null, code)
-            }
-        })
+        try {
+            service.takeScreenshotOfWindow(s.windowId, answers, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    done(runCatching { stripColors(r, s, wasLight) }.getOrNull(), null)
+                }
+                override fun onFailure(code: Int) {
+                    done(null, code)
+                }
+            })
+        } catch (_: Throwable) {
+            done(null, -1)
+        }
     }
 
     /** Samples 20 pixels along the status bar strip from the live GPU HardwareBuffer and releases it immediately. */
