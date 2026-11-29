@@ -194,7 +194,7 @@ fun Shell(
             Box(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().background(c.chrome).windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                        Header(narrow, page, onPage, running, enabled, status, presenting, onEnabled, onTurnOn)
+                        Header(layout.kind, page, onPage, running, enabled, status, presenting, onEnabled, onTurnOn)
                     }
                     // The page's name is no longer written above it: a screen reader still hears it when the page changes.
                     val title = stringResource(page.title)
@@ -218,11 +218,12 @@ fun Shell(
 }
 
 @Composable
-private fun Header(narrow: Boolean, page: Page, onPage: (Page) -> Unit, running: Boolean, enabled: Boolean, status: BarStatus, presenting: Boolean,
+private fun Header(kind: WindowClass, page: Page, onPage: (Page) -> Unit, running: Boolean, enabled: Boolean, status: BarStatus, presenting: Boolean,
                    onEnabled: (Boolean) -> Unit, onTurnOn: () -> Unit) {
     val line = stringResource(statusLine(running, enabled, status, presenting))
     val tone = statusTone(running, enabled, status, presenting)
-    if (narrow) Column(Modifier.fillMaxWidth()) {
+    val wide = kind == WindowClass.WIDE
+    if (kind == WindowClass.NARROW) Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Mark(stringResource(R.string.app_name))
             Spacer(Modifier.width(10.dp))
@@ -233,15 +234,15 @@ private fun Header(narrow: Boolean, page: Page, onPage: (Page) -> Unit, running:
             Spacer(Modifier.width(Space.m))
             Control(page, running, enabled, onEnabled, onTurnOn)
         }
-    } else Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
+    } else Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(horizontal = if (wide) Space.xl else Space.l), verticalAlignment = Alignment.CenterVertically) {
         Mark(null)
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
-        Spacer(Modifier.width(22.dp))
-        Tabs(page, onPage, step = !running, pad = 14.dp, gap = 2.dp)
-        Spacer(Modifier.width(Space.l))
+        Spacer(Modifier.width(if (wide) 22.dp else 12.dp))
+        Tabs(page, onPage, step = !running, pad = if (wide) 14.dp else 10.dp, gap = 2.dp)
+        Spacer(Modifier.width(if (wide) Space.l else Space.m))
         Status(line, tone, Modifier.weight(1f), atEnd = true)
-        Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(if (wide) 28.dp else 14.dp))
         Control(page, running, enabled, onEnabled, onTurnOn)
     }
 }
