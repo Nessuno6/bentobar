@@ -7,9 +7,10 @@ import com.meridian11.books.bentobar.widget.WidgetRules.Grid
 import com.meridian11.books.bentobar.widget.WidgetRules.Kind
 
 /**
- * The widgets' settings, in BentoBar's own preferences: each widget's cells (and a custom one's grid), and for all of
- * them the order devices fill cells in, the devices kept out, the text colour, and the devices seen before (so a cell
- * pinned to one that is away still shows its icon). Names are kept, never addresses.
+ * The widgets' settings, in BentoBar's own preferences: each widget has its own cells, grid (for custom), device order,
+ * hidden devices and text colour (falling back to the legacy shared values if not yet set per widget). Devices seen
+ * before are remembered across widgets so a cell pinned to one that is away still shows its icon. Names are kept, never
+ * addresses.
  */
 object WidgetStore {
     /** The text's colour: [SYSTEM] black in light mode and white in dark mode (the default), [AUTO] by the wallpaper. */
@@ -29,21 +30,36 @@ object WidgetStore {
 
     fun setGrid(ctx: Context, id: Int, g: Grid) = sp(ctx).edit().putInt("cols_$id", g.cols).putInt("rows_$id", g.rows).apply()
 
-    fun delete(ctx: Context, id: Int) = sp(ctx).edit().remove("slots_$id").remove("cols_$id").remove("rows_$id").apply()
+    fun delete(ctx: Context, id: Int) = sp(ctx).edit()
+        .remove("slots_$id").remove("cols_$id").remove("rows_$id")
+        .remove("priority_$id").remove("hidden_$id").remove("text_$id")
+        .apply()
 
-    fun priority(ctx: Context): List<String> = sp(ctx).getString("priority", "")!!.split(SEP).filter { it.isNotEmpty() }
+    fun priority(ctx: Context, id: Int): List<String> {
+        val prefs = sp(ctx)
+        val raw = if (prefs.contains("priority_$id")) prefs.getString("priority_$id", "") else prefs.getString("priority", "")
+        return raw.orEmpty().split(SEP).filter { it.isNotEmpty() }
+    }
 
-    fun setPriority(ctx: Context, keys: List<String>) =
-        sp(ctx).edit().putString("priority", keys.joinToString(SEP) { it.replace(SEP, "") }).apply()
+    fun setPriority(ctx: Context, id: Int, keys: List<String>) =
+        sp(ctx).edit().putString("priority_$id", keys.joinToString(SEP) { it.replace(SEP, "") }).apply()
 
-    fun hidden(ctx: Context): Set<String> = sp(ctx).getStringSet("hidden", emptySet())!!
+    fun hidden(ctx: Context, id: Int): Set<String> {
+        val prefs = sp(ctx)
+        val set = if (prefs.contains("hidden_$id")) prefs.getStringSet("hidden_$id", emptySet()) else prefs.getStringSet("hidden", emptySet())
+        return set.orEmpty()
+    }
 
-    fun setHidden(ctx: Context, key: String, hide: Boolean) =
-        sp(ctx).edit().putStringSet("hidden", hidden(ctx).toMutableSet().apply { if (hide) add(key) else remove(key) }).apply()
+    fun setHidden(ctx: Context, id: Int, key: String, hide: Boolean) =
+        sp(ctx).edit().putStringSet("hidden_$id", hidden(ctx, id).toMutableSet().apply { if (hide) add(key) else remove(key) }).apply()
 
-    fun text(ctx: Context): Text = Text.entries.getOrElse(sp(ctx).getInt("text", Text.SYSTEM.ordinal)) { Text.SYSTEM }
+    fun text(ctx: Context, id: Int): Text {
+        val prefs = sp(ctx)
+        val ord = if (prefs.contains("text_$id")) prefs.getInt("text_$id", Text.SYSTEM.ordinal) else prefs.getInt("text", Text.SYSTEM.ordinal)
+        return Text.entries.getOrElse(ord) { Text.SYSTEM }
+    }
 
-    fun setText(ctx: Context, t: Text) = sp(ctx).edit().putInt("text", t.ordinal).apply()
+    fun setText(ctx: Context, id: Int, t: Text) = sp(ctx).edit().putInt("text_$id", t.ordinal).apply()
 
     /** The devices seen before, by key, with no level. */
     fun known(ctx: Context): Map<String, Cell> = sp(ctx).getStringSet("known", emptySet())!!.mapNotNull { line ->

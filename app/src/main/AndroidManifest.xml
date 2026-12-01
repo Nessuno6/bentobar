@@ -340,6 +340,34 @@
                 android:name="samsung.appwidget.monotone.info"
                 android:resource="@xml/widget_lock_2_samsung" />
         </receiver>
+        <receiver
+            android:name=".widget.LockWidget3"
+            android:exported="false"
+            android:label="@string/widget_lock_3_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lock_3" />
+            <meta-data
+                android:name="samsung.appwidget.monotone.info"
+                android:resource="@xml/widget_lock_3_samsung" />
+        </receiver>
+        <receiver
+            android:name=".widget.LockWidget4"
+            android:exported="false"
+            android:label="@string/widget_lock_4_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lock_4" />
+            <meta-data
+                android:name="samsung.appwidget.monotone.info"
+                android:resource="@xml/widget_lock_4_samsung" />
+        </receiver>
         <activity
             android:name=".widget.WidgetSettingsActivity"
             android:exported="true"

@@ -15,8 +15,22 @@
     <string name="widget_custom_desc">Your own grid: its rows, its columns and what each cell shows</string>
     <string name="widget_lock_1_name">Device batteries · lock screen, 1 device</string>
     <string name="widget_lock_2_name">Device batteries · lock screen, 2 devices</string>
+    <string name="widget_lock_3_name">Device batteries · lock screen, 3 devices</string>
+    <string name="widget_lock_4_name">Device batteries · lock screen, 4 devices</string>
     <string name="widget_lock_1_desc">One device, on the lock screen</string>
     <string name="widget_lock_2_desc">Two devices side by side, on the lock screen</string>
+    <string name="widget_lock_3_desc">Three devices side by side, on the lock screen</string>
+    <string name="widget_lock_4_desc">Four devices side by side, on the lock screen</string>
+    <string name="widget_lock_section">Lock screen widgets</string>
+    <string name="widget_lock_section_sub">Configure Device batteries widgets placed on your lock screen (1×1, 2×1, 3×1, 4×1).</string>
+    <string name="widget_lock_none">No lock screen widgets placed yet</string>
+    <string name="widget_lock_none_help">Add a BentoBar lock screen widget from your lock screen editor to configure it here.</string>
+    <string name="widget_lock_size_1">Lock screen · 1×1</string>
+    <string name="widget_lock_size_2">Lock screen · 2×1</string>
+    <string name="widget_lock_size_3">Lock screen · 3×1</string>
+    <string name="widget_lock_size_4">Lock screen · 4×1</string>
+    <string name="widget_lock_configure">Settings</string>
+    <string name="widget_lock_instance">Widget #%1$d</string>
 
     <string name="widget_settings_title">Widget settings</string>
     <string name="widget_settings_help">Tap a cell to choose what it shows. Auto cells fill in the device order below with the devices that are here; a device you pin keeps its cell, and its icon while it is away.</string>
@@ -30,7 +44,7 @@
     <string name="widget_resize_note">Resize the widget on the home screen to fit: about one home screen cell for each.</string>
     <string name="widget_save">Save</string>
     <string name="widget_all_auto">All auto</string>
-    <string name="widget_every">For every widget</string>
+    <string name="widget_this">For this widget</string>
     <string name="widget_text">Text color</string>
     <string name="widget_text_system">Follow dark mode</string>
     <string name="widget_text_auto">Match wallpaper</string>

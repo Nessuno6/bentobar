@@ -85,13 +85,15 @@ object WidgetArc {
         }
     }
 
-    /** Whether the widget's text and icons are dark: as the user chose, or as the wallpaper suits. */
-    fun darkText(ctx: Context): Boolean = when (WidgetStore.text(ctx)) {
+    /** Whether a widget's text and icons are dark: as chosen for that widget, or as the home/lock wallpaper suits. */
+    fun darkText(ctx: Context, text: WidgetStore.Text, lock: Boolean = false): Boolean = when (text) {
         WidgetStore.Text.DARK -> true
         WidgetStore.Text.LIGHT -> false
         WidgetStore.Text.SYSTEM -> !night(ctx)
         WidgetStore.Text.AUTO -> runCatching {
-            val colors = WallpaperManager.getInstance(ctx).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            val wm = WallpaperManager.getInstance(ctx)
+            val colors = (if (lock) wm.getWallpaperColors(WallpaperManager.FLAG_LOCK) else null)
+                ?: wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
             colors != null && colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
         }.getOrDefault(false)
     }

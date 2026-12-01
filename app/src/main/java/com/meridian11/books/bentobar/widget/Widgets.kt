@@ -88,10 +88,16 @@ class Widget4 : StripWidget(4)
 
 /**
  * The same, on One UI's lock screen: a widget there can't also be on the home screen (the system gives it the lock
- * screen's category alone), so these are widgets of their own, in the lock screen's sizes.
+ * screen's category alone), so these are widgets of their own, in the lock screen's sizes (1x1, 2x1, 3x1, 4x1).
  */
-class LockWidget1 : StripWidget(1)
-class LockWidget2 : StripWidget(2)
+abstract class LockWidget(private val n: Int) : StripWidget(n) {
+    override fun grid(ctx: Context, id: Int, opts: Bundle) = Grid(n, 1)
+}
+
+class LockWidget1 : LockWidget(1)
+class LockWidget2 : LockWidget(2)
+class LockWidget3 : LockWidget(3)
+class LockWidget4 : LockWidget(4)
 
 class CustomWidget : BaseWidget() {
     override fun grid(ctx: Context, id: Int, opts: Bundle) = WidgetStore.grid(ctx, id)
@@ -123,10 +129,16 @@ class WidgetJob : JobService() {
 object WidgetUpdater {
     const val REFRESH = "com.meridian11.books.bentobar.widget.REFRESH"
 
+    /** A placed lock screen widget instance, for BentoBar's in-app settings entry. */
+    data class PlacedLockWidget(val id: Int, val cells: Int)
+
+    val LOCK_PROVIDERS: List<Class<out LockWidget>> = listOf(
+        LockWidget1::class.java, LockWidget2::class.java, LockWidget3::class.java, LockWidget4::class.java,
+    )
+
     val PROVIDERS: List<Class<out BaseWidget>> = listOf(
         MainWidget::class.java, Widget1::class.java, Widget2::class.java, Widget3::class.java, Widget4::class.java, CustomWidget::class.java,
-        LockWidget1::class.java, LockWidget2::class.java,
-    )
+    ) + LOCK_PROVIDERS
 
     private val ROWS = intArrayOf(R.id.widget_row0, R.id.widget_row1, R.id.widget_row2, R.id.widget_row3)
     private val CELLS = intArrayOf(
@@ -151,12 +163,20 @@ object WidgetUpdater {
 
     /** Reading the devices can wait for Bluetooth or root: never on the main thread. */
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "BentoBar widget") }
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     private val soon = Runnable { updateAsync(Env.app) }
 
     fun allIds(ctx: Context): IntArray {
         val mgr = AppWidgetManager.getInstance(ctx)
         return PROVIDERS.flatMap { mgr.getAppWidgetIds(ComponentName(ctx, it)).toList() }.toIntArray()
+    }
+
+    /** Every placed lock screen widget, ordered by size (1x1..4x1) then widget id. */
+    fun lockWidgets(ctx: Context): List<PlacedLockWidget> {
+        val mgr = AppWidgetManager.getInstance(ctx) ?: return emptyList()
+        return LOCK_PROVIDERS.flatMapIndexed { idx, cls ->
+            mgr.getAppWidgetIds(ComponentName(ctx, cls)).sorted().map { id -> PlacedLockWidget(id, idx + 1) }
+        }
     }
 
     fun providerOf(ctx: Context, id: Int): BaseWidget? {
@@ -204,16 +224,19 @@ object WidgetUpdater {
 
     private const val LINK_GRACE_MS = 2 * 60_000L
 
-    /** Every device the widgets can show, in the user's order. Background thread. */
-    fun cells(ctx: Context): List<Cell> {
+    /** Every device the widgets can show, in default order. Background thread. */
+    private fun rawCells(ctx: Context): List<Cell> {
         val own = DevicesItem.forOtherApps()
         val cases = Cases.all().map { c ->
             Cell("case:${c.name}", ctx.getString(R.string.devices_case_of, c.name), Kind.CASE, c.level, Cases.charging(c.name), seenAt = c.at)
         }
-        val all = WidgetRules.ordered(WidgetRules.cells(self(ctx), own + linked(own), cases), WidgetStore.priority(ctx))
-        WidgetStore.remember(ctx, all)
-        return all
+        val raw = WidgetRules.cells(self(ctx), own + linked(own), cases)
+        WidgetStore.remember(ctx, raw)
+        return raw
     }
+
+    /** Every device widget [id] can show, in that widget's order. Background thread. */
+    fun cells(ctx: Context, id: Int): List<Cell> = WidgetRules.ordered(rawCells(ctx), WidgetStore.priority(ctx, id))
 
     private fun self(ctx: Context): Cell? {
         val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
@@ -228,17 +251,18 @@ object WidgetUpdater {
     private fun update(ctx: Context, ids: IntArray) {
         if (ids.isEmpty()) return
         val mgr = AppWidgetManager.getInstance(ctx)
-        val all = cells(ctx)
-        val hidden = WidgetStore.hidden(ctx)
-        val visible = all.filter { it.key !in hidden }
+        val raw = rawCells(ctx)
         val known = WidgetStore.known(ctx)
-        val text = WidgetStore.text(ctx)
-        // Followed by the launcher itself, light or dark, without a new drawing; else one colour, as chosen.
+        // Followed by the launcher itself, light or dark, without a new drawing; else one colour, as chosen per widget.
         val black = ColorStateList.valueOf(Color.BLACK)
         val white = ColorStateList.valueOf(Color.WHITE)
-        val fixed = if (WidgetArc.darkText(ctx)) black else white
         for (id in ids) {
             val provider = providerOf(ctx, id) ?: continue
+            val all = WidgetRules.ordered(raw, WidgetStore.priority(ctx, id))
+            val hidden = WidgetStore.hidden(ctx, id)
+            val visible = all.filter { it.key !in hidden }
+            val text = WidgetStore.text(ctx, id)
+            val fixed = if (WidgetArc.darkText(ctx, text, lock = provider is LockWidget)) black else white
             val grid = provider.grid(ctx, id, mgr.getAppWidgetOptions(id))
             val cells = WidgetRules.assign(WidgetStore.slots(ctx, id), grid.cells, visible, all, known)
             val rv = RemoteViews(ctx.packageName, R.layout.widget_grid)

@@ -12,14 +12,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +57,10 @@ import com.meridian11.books.bentobar.data.spacingDp
 import com.meridian11.books.bentobar.util.OneUiIcons
 import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
+import com.meridian11.books.bentobar.widget.WidgetRules
+import com.meridian11.books.bentobar.widget.WidgetSettingsActivity
+import com.meridian11.books.bentobar.widget.WidgetStore
+import com.meridian11.books.bentobar.widget.WidgetUpdater
 
 /**
  * Look: how the whole bar looks and behaves, one column of cards. Every choice of one is a list of radio buttons beside its
@@ -175,6 +184,8 @@ fun LookPage() {
                 Sharing.setItems(on)
             }
         }
+
+        LockWidgetsSection()
 
         PageSection(stringResource(R.string.look_backup))
         PageCard {
@@ -310,5 +321,58 @@ private fun SetAsideOffer(why: Store.SetAside) {
             }
         }, kind = ButtonKind.TEXT)
         BentoButton(stringResource(R.string.look_kept_discard), { Store.discardSetAside() }, kind = ButtonKind.DANGER)
+    }
+}
+
+/** Placed lock screen widgets (1×1, 2×1, 3×1, 4×1): One UI's lock screen editor doesn't always offer widget settings directly. */
+@Composable
+private fun LockWidgetsSection() {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val owner = context as? LifecycleOwner
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
+    val placed = remember(tick) { runCatching { WidgetUpdater.lockWidgets(context) }.getOrDefault(emptyList()) }
+    PageSection(stringResource(R.string.widget_lock_section), sub = stringResource(R.string.widget_lock_section_sub))
+    PageCard {
+        if (placed.isEmpty()) {
+            SettingRow(stringResource(R.string.widget_lock_none), help = stringResource(R.string.widget_lock_none_help)) {}
+        } else {
+            val known = remember(tick) { runCatching { WidgetStore.known(context) }.getOrDefault(emptyMap()) }
+            val autoLabel = stringResource(R.string.widget_auto)
+            val emptyLabel = stringResource(R.string.widget_empty)
+            val counts = placed.groupingBy { it.cells }.eachCount()
+            val seen = HashMap<Int, Int>()
+            placed.forEachIndexed { idx, w ->
+                if (idx > 0) RowLine()
+                val n = (seen[w.cells] ?: 0) + 1
+                seen[w.cells] = n
+                val title = stringResource(when (w.cells) {
+                    1 -> R.string.widget_lock_size_1
+                    2 -> R.string.widget_lock_size_2
+                    3 -> R.string.widget_lock_size_3
+                    else -> R.string.widget_lock_size_4
+                })
+                val slots = remember(tick, w.id) { WidgetStore.slots(context, w.id) }
+                val summary = (0 until w.cells).map { i ->
+                    when (val k = slots.getOrNull(i) ?: WidgetRules.AUTO) {
+                        WidgetRules.AUTO -> autoLabel
+                        WidgetRules.EMPTY -> emptyLabel
+                        else -> known[k]?.name ?: k.substringAfter(':')
+                    }
+                }.joinToString(" · ")
+                val prefix = if ((counts[w.cells] ?: 0) > 1) stringResource(R.string.widget_lock_instance, n) + " · " else ""
+                SettingRow(title, help = prefix + summary) {
+                    BentoButton(stringResource(R.string.widget_lock_configure), {
+                        context.startActivity(WidgetSettingsActivity.intent(context, w.id))
+                    })
+                }
+            }
+        }
     }
 }

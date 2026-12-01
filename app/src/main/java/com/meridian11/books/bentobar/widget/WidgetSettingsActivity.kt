@@ -1,6 +1,7 @@
 package com.meridian11.books.bentobar.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -68,9 +69,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * One widget's settings: what each cell shows and, for the custom widget, its rows and columns; and for every widget
- * the text colour and the device order. The launcher opens it when a custom widget is added and from a widget's
- * Settings. Backing out of a new custom widget doesn't add it.
+ * One widget's settings: what each cell shows, its text colour, its device order and hidden devices, and for the custom
+ * widget its rows and columns. Every setting applies only to this widget. The launcher opens it when a custom widget is
+ * added and from a widget's Settings, and BentoBar's Look page opens it for placed lock screen widgets. Backing out of
+ * a new custom widget doesn't add it.
  */
 class WidgetSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,6 +99,11 @@ class WidgetSettingsActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        fun intent(ctx: Context, appWidgetId: Int): Intent =
+            Intent(ctx, WidgetSettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+    }
 }
 
 @Composable
@@ -122,19 +129,20 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
     // Bumped when the order, a switch or the text colour changes, to read the devices again.
     var version by remember { mutableIntStateOf(0) }
     val devices by produceState<Pair<List<Cell>, Map<String, Cell>>?>(null, version) {
-        value = withContext(Dispatchers.IO) { WidgetUpdater.cells(ctx) to WidgetStore.known(ctx) }
+        value = withContext(Dispatchers.IO) { WidgetUpdater.cells(ctx, id) to WidgetStore.known(ctx) }
     }
     val (now, known) = devices ?: (emptyList<Cell>() to emptyMap())
-    // Devices here and those seen before, in the order: the order lists both.
-    val all = remember(devices) {
-        WidgetRules.ordered(now + known.values.filter { k -> now.none { it.key == k.key } }, WidgetStore.priority(ctx))
+    // Devices here and those seen before, in this widget's order: the order lists both.
+    val all = remember(devices, version) {
+        WidgetRules.ordered(now + known.values.filter { k -> now.none { it.key == k.key } }, WidgetStore.priority(ctx, id))
     }
-    val hidden = remember(version) { WidgetStore.hidden(ctx) }
+    val hidden = remember(version) { WidgetStore.hidden(ctx, id) }
+    val text = remember(version) { WidgetStore.text(ctx, id) }
     val night = isSystemInDarkTheme()
-    val dark = remember(version, night) { WidgetArc.darkText(ctx) }
+    val dark = remember(text, night) { WidgetArc.darkText(ctx, text, lock = provider is LockWidget) }
     fun changed() {
         version++
-        WidgetUpdater.updateAsync(ctx)
+        WidgetUpdater.updateAsync(ctx, intArrayOf(id))
     }
 
     Column(
@@ -142,6 +150,18 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(stringResource(R.string.widget_settings_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 16.dp))
+        if (provider is LockWidget) {
+            Text(
+                stringResource(when (fixed) {
+                    1 -> R.string.widget_lock_size_1
+                    2 -> R.string.widget_lock_size_2
+                    3 -> R.string.widget_lock_size_3
+                    else -> R.string.widget_lock_size_4
+                }),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Text(stringResource(R.string.widget_settings_help), style = MaterialTheme.typography.bodyMedium)
 
         if (custom) {
@@ -171,9 +191,8 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
         }
 
         Spacer(Modifier.size(8.dp))
-        Text(stringResource(R.string.widget_every), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.widget_this), style = MaterialTheme.typography.titleMedium)
         Text(stringResource(R.string.widget_text), style = MaterialTheme.typography.titleSmall)
-        val text = remember(version) { WidgetStore.text(ctx) }
         // Dark mode first: the default.
         val choices = listOf(
             WidgetStore.Text.SYSTEM to R.string.widget_text_system, WidgetStore.Text.AUTO to R.string.widget_text_auto,
@@ -181,7 +200,7 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
         ).map { (t, label) -> t to stringResource(label) }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             choices.forEachIndexed { i, (t, label) ->
-                SegmentedButton(selected = text == t, onClick = { WidgetStore.setText(ctx, t); changed() },
+                SegmentedButton(selected = text == t, onClick = { WidgetStore.setText(ctx, id, t); changed() },
                     shape = SegmentedButtonDefaults.itemShape(i, choices.size)) { Text(label, maxLines = 2, textAlign = TextAlign.Center) }
             }
         }
@@ -193,7 +212,7 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
                 onMove = { to ->
                     val keys = all.map { it.key }.toMutableList()
                     keys.add(to, keys.removeAt(i))
-                    WidgetStore.setPriority(ctx, keys)
+                    WidgetStore.setPriority(ctx, id, keys)
                     changed()
                 },
                 onForget = {
@@ -201,7 +220,7 @@ private fun Settings(id: Int, provider: BaseWidget, onSaved: () -> Unit) {
                     if (cell.key.startsWith("case:")) Cases.forget(cell.key.removePrefix("case:"))
                     changed()
                 },
-                onShow = { WidgetStore.setHidden(ctx, cell.key, !it); changed() },
+                onShow = { WidgetStore.setHidden(ctx, id, cell.key, !it); changed() },
                 index = i)
         }
         Spacer(Modifier.size(24.dp))
@@ -229,7 +248,7 @@ private fun SlotCell(slot: String, shown: Cell?, options: List<Cell>, here: List
         WidgetRules.EMPTY -> stringResource(R.string.widget_empty)
         else -> shown?.name ?: stringResource(R.string.widget_device)
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant,
+    Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceVariant,
         modifier = Modifier.fillMaxWidth().clickable { open = true }) {
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Image(bmp, contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(WidgetArc.W / WidgetArc.H.toFloat()))

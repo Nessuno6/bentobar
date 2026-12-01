@@ -100,6 +100,16 @@ class WidgetRulesTest {
         assertEquals(Grid(4, 2), WidgetRules.mainGrid(0))
         assertEquals(Grid(3, 1), WidgetRules.stripGrid(3, 300, 100))
         assertEquals(Grid(1, 3), WidgetRules.stripGrid(3, 100, 300))
+        assertEquals(Grid(4, 1), WidgetRules.stripGrid(4, 300, 100))
+        assertEquals(Grid(1, 4), WidgetRules.stripGrid(4, 100, 300))
         assertEquals(Grid(1, 1), WidgetRules.stripGrid(1, 100, 300))
+    }
+
+    @Test fun lockProvidersCoverOneThroughFourDevices() {
+        assertEquals(
+            listOf(LockWidget1::class.java, LockWidget2::class.java, LockWidget3::class.java, LockWidget4::class.java),
+            WidgetUpdater.LOCK_PROVIDERS,
+        )
+        assertTrue(WidgetUpdater.PROVIDERS.containsAll(WidgetUpdater.LOCK_PROVIDERS))
     }
 }
