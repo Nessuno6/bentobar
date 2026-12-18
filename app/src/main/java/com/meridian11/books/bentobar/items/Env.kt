@@ -83,7 +83,9 @@ object Env {
         // This fork's update check, every four hours while it is on (net/Updates).
         com.meridian11.books.bentobar.net.Updates.schedule(app)
         Priv.init(app) {
+            RootBt.forgetSides()
             com.meridian11.books.bentobar.ui.Setup.refresh(app)
+            com.meridian11.books.bentobar.widget.WidgetUpdater.changed()
             Ticker.refresh()
         }
         FlightItem.sweepAtStart()

@@ -69,11 +69,14 @@ object WidgetStore {
         f[0] to Cell(f[0], f[1], kind, null, false, Ears.entries.firstOrNull { it.name == f[3] })
     }.toMap()
 
-    /** Adds [cells] to the devices seen; writes only when one is new or changed what it is. */
+    /** Adds [cells] to the devices seen; writes only when one is new or changed what it is. Never downgrades known earbuds to headphones. */
     fun remember(ctx: Context, cells: List<Cell>) {
         val known = known(ctx)
-        if (cells.none { c -> known[c.key].let { it == null || it.name != c.name || it.kind != c.kind || it.ears != c.ears } }) return
-        write(ctx, known + cells.associateBy { it.key })
+        val merged = cells.map { c ->
+            if (c.kind == Kind.HEADPHONES && c.ears == null && known[c.key]?.ears != null) c.copy(ears = Ears.BOTH) else c
+        }
+        if (merged.none { c -> known[c.key].let { it == null || it.name != c.name || it.kind != c.kind || it.ears != c.ears } }) return
+        write(ctx, known + merged.associateBy { it.key })
     }
 
     fun forget(ctx: Context, key: String) = write(ctx, known(ctx) - key)

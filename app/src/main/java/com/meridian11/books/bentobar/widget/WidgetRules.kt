@@ -81,12 +81,14 @@ object WidgetRules {
      */
     fun cells(self: Cell?, devices: List<DevicesRules.Device>, cases: List<Cell>): List<Cell> {
         val seen = HashSet<String>()
+        val caseNames = cases.map { it.key.removePrefix("case:").lowercase() }.toSet()
         val others = ArrayList<Cell>()
         for (d in devices) {
             val kind = kindOf(d.kind)
             val key = keyOf(kind, d.name)
             if (d.name.isBlank() || !seen.add(key) || key == self?.let { keyOf(it.kind, it.name) }) continue
-            others += Cell(key, d.name, kind, d.percent, d.charging, d.ears, linked = d.descriptor.startsWith(DeviceLinkRules.PREFIX),
+            val ears = d.ears ?: if (kind == Kind.HEADPHONES && (d.name.lowercase() in caseNames || DevicesRules.looksLikeEarbuds(d.name))) Ears.BOTH else null
+            others += Cell(key, d.name, kind, d.percent, d.charging, ears, linked = d.descriptor.startsWith(DeviceLinkRules.PREFIX),
                 chargingEars = d.chargingEars)
         }
         others += cases.filter { seen.add(it.key) }

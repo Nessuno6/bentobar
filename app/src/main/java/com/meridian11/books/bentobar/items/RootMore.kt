@@ -129,18 +129,22 @@ object RootBt {
     @Volatile private var companionsRefusedEpoch = -1
     @Volatile private var sidesRefusedEpoch = -1
     @Volatile private var watchesRefusedEpoch = -1
-    private var sidesAt = 0L
+    private var companionsEpoch = -1
+    private var sidesEpoch = -1
+    private var watchesEpoch = -1
+    private var sidesAt = NEVER
     private var sides: Map<String, DevicesRules.Ears> = emptyMap()
-    private var watchesAt = 0L
+    private var watchesAt = NEVER
     private var watches: Map<String, Pair<Int, Long>> = emptyMap()
 
-    /** A Bluetooth device came or went: the ears and the companion list are read again on the next look. */
-    @Synchronized fun forgetSides() { sidesAt = 0L; companionsAt = 0L }
+    /** A Bluetooth device came or went, or elevated access changed: read the ears and companion list again next look. */
+    @Synchronized fun forgetSides() { sidesAt = NEVER; companionsAt = NEVER; watchesAt = NEVER }
 
-    private var companionsAt = 0L
+    private var companionsAt = NEVER
     private var companions: Map<String, DevicesRules.Companion> = emptyMap()
     /** The companion list is read this often at most: it is live, and a read starts a process if not using Shizuku. */
     private const val COMPANIONS_MS = 30_000L
+    private const val NEVER = Long.MIN_VALUE
 
     /**
      * Samsung's companion-device battery list (what its battery widget shows), read via Shizuku or `su` + [RootTool]:
@@ -149,7 +153,9 @@ object RootBt {
     @Synchronized fun companion(address: String): DevicesRules.Companion? {
         val now = SystemClock.elapsedRealtime()
         val ep = Priv.epoch
-        if (companionsRefusedEpoch != ep && now - companionsAt > COMPANIONS_MS) {
+        val due = companionsEpoch != ep || companionsAt == NEVER || now - companionsAt > COMPANIONS_MS
+        if (companionsRefusedEpoch != ep && due) {
+            companionsEpoch = ep
             companionsAt = now
             val res = Priv.companions()
             if (res == null) {
@@ -165,7 +171,9 @@ object RootBt {
     @Synchronized fun side(address: String): DevicesRules.Ears? {
         val now = SystemClock.elapsedRealtime()
         val ep = Priv.epoch
-        if (sidesRefusedEpoch != ep && now - sidesAt > EVERY_MS) {
+        val due = sidesEpoch != ep || sidesAt == NEVER || now - sidesAt > EVERY_MS
+        if (sidesRefusedEpoch != ep && due) {
+            sidesEpoch = ep
             sidesAt = now
             val res = Priv.read(
                 "dumpsys bluetooth_manager | grep -E 'Device \\[|Audio Locations'; true",
@@ -188,7 +196,9 @@ object RootBt {
     @Synchronized fun watchLevel(address: String): Int? {
         val now = SystemClock.elapsedRealtime()
         val ep = Priv.epoch
-        if (watchesRefusedEpoch != ep && now - watchesAt > EVERY_MS) {
+        val due = watchesEpoch != ep || watchesAt == NEVER || now - watchesAt > EVERY_MS
+        if (watchesRefusedEpoch != ep && due) {
+            watchesEpoch = ep
             watchesAt = now
             val res = readWatches()
             if (res == null) {

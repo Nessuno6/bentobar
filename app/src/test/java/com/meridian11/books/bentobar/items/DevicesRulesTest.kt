@@ -663,6 +663,34 @@ class DevicesRulesTest {
         assertEquals(Sym.WATCH + DevicesRules.CHARGING, DevicesRules.bar(watch, 20, words).glyph)
     }
 
+    @Test fun earbudsAreRecognizedWhenCompanionOmitsTypeOrOverwritesWithGenericRow() {
+        // Combined level -1 with valid per-bud levels still produces a companion entry.
+        val splitOnly = DevicesRules.companions("device\tAA:BB:CC:DD:AC:FB\t3\t-1\t1\t80\t82\t84\t3\t3\t3")["AA:BB:CC:DD:AC:FB"]!!
+        assertEquals(80, splitOnly.level)
+        assertEquals(84, splitOnly.case)
+        assertEquals(DevicesRules.Ears.BOTH, splitOnly.ears)
+        // A later generic type-2 row for the same MAC does not wipe out the richer type-3 earbud row.
+        val merged = DevicesRules.companions(
+            "device\tAA:BB:CC:DD:AC:FB\t3\t80\t1\t80\t82\t84\t3\t3\t3\n" +
+                "device\tAA:BB:CC:DD:AC:FB\t2\t80\t3\t-1\t-1\t-1\t1\t1\t1",
+        )["AA:BB:CC:DD:AC:FB"]!!
+        assertEquals(DevicesRules.Ears.BOTH, merged.ears)
+        assertEquals(84, merged.case)
+        // A type-2 entry that still carries a case level counts as earbuds.
+        val withCase = DevicesRules.companions("device\tAA:BB:CC:DD:AC:FB\t2\t80\t3\t-1\t-1\t84")["AA:BB:CC:DD:AC:FB"]!!
+        assertEquals(DevicesRules.Ears.BOTH, withCase.ears)
+        // Classic Bluetooth single-device earbuds without companion/LE sides fall back via saved case or earbud name.
+        val budsByName = DevicesRules.headphones(listOf(DevicesRules.Audio("A", "Galaxy Buds4 Pro", 80)))[0]
+        assertEquals(DevicesRules.Ears.BOTH, budsByName.ears)
+        assertEquals(DevicesRules.EARBUDS_BOTH, DevicesRules.glyph(budsByName))
+        val budsByCase = DevicesRules.headphones(listOf(DevicesRules.Audio("B", "My Audio", 80, hasCase = true)))[0]
+        assertEquals(DevicesRules.Ears.BOTH, budsByCase.ears)
+        // Regular over-ear headphones stay over-ear headphones.
+        val overEar = DevicesRules.headphones(listOf(DevicesRules.Audio("C", "WH-1000XM5", 80)))[0]
+        assertNull(overEar.ears)
+        assertEquals(Sym.HEADPHONES, DevicesRules.glyph(overEar))
+    }
+
     @Test fun aCaseIsKeptUntilItIsReadAgain() {
         var cases = DevicesRules.remember(emptyList(), "My Buds", 72, 1_000)
         cases = DevicesRules.remember(cases, "Other Buds", 40, 2_000)

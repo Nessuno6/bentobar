@@ -230,7 +230,10 @@ object WidgetUpdater {
         val cases = Cases.all().map { c ->
             Cell("case:${c.name}", ctx.getString(R.string.devices_case_of, c.name), Kind.CASE, c.level, Cases.charging(c.name), seenAt = c.at)
         }
-        val raw = WidgetRules.cells(self(ctx), own + linked(own), cases)
+        val known = WidgetStore.known(ctx)
+        val raw = WidgetRules.cells(self(ctx), own + linked(own), cases).map { c ->
+            if (c.kind == Kind.HEADPHONES && c.ears == null && known[c.key]?.ears != null) c.copy(ears = com.meridian11.books.bentobar.items.DevicesRules.Ears.BOTH) else c
+        }
         WidgetStore.remember(ctx, raw)
         return raw
     }

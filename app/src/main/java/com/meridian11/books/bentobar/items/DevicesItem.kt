@@ -203,11 +203,14 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                     // With root, Samsung's companion battery list (watches, Buds): live, and says when one charges. A watch's
                     // level comes from it first (Android has none), then from the Galaxy Wearable plugin's records.
                     val companion = RootBt.companion(d.address.orEmpty())
+                    val name = d.alias ?: d.name.orEmpty()
                     // The earbuds' case, while Samsung knows its level: kept, to show until the next reading.
-                    if (kind == DevicesRules.Kind.HEADPHONES) companion?.case?.let { Cases.saw(d.alias ?: d.name.orEmpty(), it, companion.caseCharging) }
+                    if (kind == DevicesRules.Kind.HEADPHONES) companion?.case?.let { Cases.saw(name, it, companion.caseCharging) }
+                    val hasCase = kind == DevicesRules.Kind.HEADPHONES &&
+                        (companion?.case != null || Cases.all().any { it.name.equals(name, ignoreCase = true) })
                     if (kind == DevicesRules.Kind.WATCH) level = companion?.level ?: level.takeIf { it in 0..100 } ?: RootBt.watchLevel(d.address.orEmpty()) ?: -1
                     else if (kind == DevicesRules.Kind.HEADPHONES && level !in 0..100) level = companion?.level ?: level
-                    DevicesRules.Audio(d.address.orEmpty(), d.alias ?: d.name.orEmpty(), level,
+                    DevicesRules.Audio(d.address.orEmpty(), name, level,
                         main = d.type != BluetoothDevice.DEVICE_TYPE_LE, deviceClass = cls,
                         side = if (kind == DevicesRules.Kind.HEADPHONES) RootBt.side(d.address.orEmpty()) ?: companion?.ears else null,
                         earbud = kind == DevicesRules.Kind.HEADPHONES && runCatching { leAudio?.connectedDevices?.contains(d) == true }.getOrDefault(false),
@@ -216,7 +219,8 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                         } else null,
                         // Earbuds charging in their case say so one by one, not in the pair's own status.
                         charging = companion?.charging == true || companion?.chargingEars != null,
-                        chargingEars = if (kind == DevicesRules.Kind.HEADPHONES) companion?.chargingEars else null)
+                        chargingEars = if (kind == DevicesRules.Kind.HEADPHONES) companion?.chargingEars else null,
+                        hasCase = hasCase)
                 }
             }.getOrNull()
         }

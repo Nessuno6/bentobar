@@ -94,6 +94,21 @@ class WidgetRulesTest {
         assertEquals(Ears.BOTH, WidgetRules.cells(self, listOf(charging), emptyList()).single { it.kind == Kind.HEADPHONES }.chargingEars)
     }
 
+    @Test fun headphoneCellsPromoteToEarbudsWhenMatchingCaseOrEarbudNameExists() {
+        val linkedAlias = Device("${DeviceLinkRules.PREFIX}1", "My Audio", DeviceKind.HEADPHONES, 80, false, ears = null)
+        val matchingCase = Cell("case:My Audio", "My Audio case", Kind.CASE, 84, false, seenAt = 1L)
+        val fromCase = WidgetRules.cells(self, listOf(linkedAlias), listOf(matchingCase)).single { it.kind == Kind.HEADPHONES }
+        assertEquals(Ears.BOTH, fromCase.ears)
+
+        val linkedBuds = Device("${DeviceLinkRules.PREFIX}2", "Galaxy Buds4 Pro", DeviceKind.HEADPHONES, 80, false, ears = null)
+        val fromName = WidgetRules.cells(self, listOf(linkedBuds), emptyList()).single { it.kind == Kind.HEADPHONES }
+        assertEquals(Ears.BOTH, fromName.ears)
+
+        val overEar = Device("d3", "WH-1000XM5", DeviceKind.HEADPHONES, 80, false, ears = null)
+        val staysHeadset = WidgetRules.cells(self, listOf(overEar), emptyList()).single { it.kind == Kind.HEADPHONES }
+        assertNull(staysHeadset.ears)
+    }
+
     @Test fun theGrids() {
         assertEquals(Grid(4, 2), WidgetRules.mainGrid(180))
         assertEquals(Grid(4, 1), WidgetRules.mainGrid(80))

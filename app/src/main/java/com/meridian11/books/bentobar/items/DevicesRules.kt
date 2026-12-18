@@ -43,7 +43,7 @@ object DevicesRules {
      */
     data class Audio(val address: String, val name: String, val level: Int, val main: Boolean = true, val deviceClass: Int = AUDIO_VIDEO,
                      val side: Ears? = null, val earbud: Boolean = false, val inUse: Boolean? = null, val charging: Boolean = false,
-                     val chargingEars: Ears? = null)
+                     val chargingEars: Ears? = null, val hasCase: Boolean = false)
 
     /**
      * One record of Samsung's companion-device battery list: its level, whether it is charging (or full on the charger),
@@ -72,32 +72,55 @@ object DevicesRules {
             leftPresent && rightPresent -> Ears.BOTH
             leftPresent -> Ears.LEFT
             rightPresent -> Ears.RIGHT
-            earbuds -> Ears.BOTH
+            earbuds || case != null -> Ears.BOTH
             else -> null
         }
     }
 
     /**
      * [RootTool]'s `batteries` lines as companions by address (upper case): `device`, address, type, level, status, left,
-     * right, case; status 2 is charging and 5 full, as Android's battery statuses. A record without an address or a level
-     * is left out; a left, right or case of 0 or less is one Samsung doesn't know.
+     * right, case; status 2 is charging and 5 full, as Android's battery statuses. A record without an address or any level
+     * is left out; a left, right or case of 0 or less is one Samsung doesn't know. Multiple lines for the same address are
+     * merged so a generic Bluetooth audio row cannot wipe out per-earbud or case data.
      */
-    fun companions(out: String): Map<String, Companion> = out.lineSequence().mapNotNull { line ->
-        val f = line.trim().split('\t')
-        if (f.size < 5 || f[0] != "device") return@mapNotNull null
-        val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: return@mapNotNull null
-        val type = f[2].trim().toIntOrNull()
-        val level = f[3].trim().toIntOrNull()?.takeIf { it in 0..100 } ?: return@mapNotNull null
-        val status = f[4].trim().toIntOrNull()
-        fun pct(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
-        fun st(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()
-        fun on(i: Int) = st(i).let { it == 2 || it == 5 }
-        fun present(i: Int) = st(i).let { it != null && it in 2..5 }
-        address to Companion(level, status == 2 || status == 5, pct(7),
-            leftCharging = on(8), rightCharging = on(9), caseCharging = on(10),
-            left = pct(5), right = pct(6),
-            leftPresent = present(8), rightPresent = present(9), earbuds = type == 3)
-    }.toMap()
+    fun companions(out: String): Map<String, Companion> {
+        val byAddr = LinkedHashMap<String, Companion>()
+        for (line in out.lineSequence()) {
+            val f = line.trim().split('\t')
+            if (f.size < 5 || f[0] != "device") continue
+            val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: continue
+            val type = f[2].trim().toIntOrNull()
+            fun pct(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
+            fun st(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()
+            fun on(i: Int) = st(i).let { it == 2 || it == 5 }
+            fun present(i: Int) = st(i).let { it != null && it in 2..5 }
+            val left = pct(5)
+            val right = pct(6)
+            val level = f[3].trim().toIntOrNull()?.takeIf { it in 0..100 }
+                ?: listOfNotNull(left, right).minOrNull()
+                ?: continue
+            val status = f[4].trim().toIntOrNull()
+            val cur = Companion(level, status == 2 || status == 5, pct(7),
+                leftCharging = on(8), rightCharging = on(9), caseCharging = on(10),
+                left = left, right = right,
+                leftPresent = present(8), rightPresent = present(9), earbuds = type == 3)
+            val prev = byAddr[address]
+            byAddr[address] = if (prev == null) cur else Companion(
+                level = if (cur.earbuds || cur.left != null || cur.right != null) cur.level else prev.level,
+                charging = prev.charging || cur.charging,
+                case = cur.case ?: prev.case,
+                leftCharging = prev.leftCharging || cur.leftCharging,
+                rightCharging = prev.rightCharging || cur.rightCharging,
+                caseCharging = prev.caseCharging || cur.caseCharging,
+                left = cur.left ?: prev.left,
+                right = cur.right ?: prev.right,
+                leftPresent = prev.leftPresent || cur.leftPresent,
+                rightPresent = prev.rightPresent || cur.rightPresent,
+                earbuds = prev.earbuds || cur.earbuds,
+            )
+        }
+        return byAddr
+    }
 
     /** An earbuds' case as last read: whose (the earbuds' name), its level, and when ([at]: wall-clock milliseconds). */
     data class Case(val name: String, val level: Int, val at: Long)
@@ -158,13 +181,28 @@ object DevicesRules {
     const val EARBUDS_LEFT = Sym.HEADPHONES + "\u200C"
     const val EARBUDS_RIGHT = Sym.HEADPHONES + "\u200D"
 
+    private val EARBUD_NAME = Regex(
+        """\b(buds\w*|earbuds?|airpods?|earpods?|freebuds\w*|powerbeats|beats\s+(fit|studio\s+buds|solo\s+buds)|wf-[a-z0-9]+)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Fallback when neither LE Audio nor Samsung's companion list reported earbud sides (e.g. classic BR/EDR or no Shizuku/root). */
+    fun looksLikeEarbuds(name: String): Boolean = EARBUD_NAME.containsMatchIn(name)
+
     /**
-     * Which earbuds a pair's connected devices are: two or more, both; one that says its ear, that one; else
-     * unknown (null): an earbud that doesn't say, or headphones that are one device.
+     * Which earbuds a pair's connected devices are: two or more, both; one that says its ear, that one; one LE Audio
+     * earbud whose ear isn't known, [Ears.ONE]; else [Ears.BOTH] when it has a known charging case or an earbud name,
+     * or null for over-ear headphones and speakers.
      */
     fun ears(pair: List<Audio>): Ears? = when {
         pair.size >= 2 -> Ears.BOTH
-        else -> pair.firstOrNull()?.let { it.side ?: if (it.earbud) Ears.ONE else null }
+        else -> pair.firstOrNull()?.let {
+            it.side ?: when {
+                it.earbud -> Ears.ONE
+                it.hasCase || looksLikeEarbuds(it.name) -> Ears.BOTH
+                else -> null
+            }
+        }
     }
 
     /**
