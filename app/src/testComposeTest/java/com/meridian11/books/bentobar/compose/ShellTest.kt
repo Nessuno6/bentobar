@@ -232,33 +232,36 @@ class ShellTest {
         }
     }
 
-    @Test fun at1180TheHeaderIsOneRowAndThePageHasAPanel() {
+    @Test fun at1180TheShellUsesLeftDrawerAndWidePanel() {
         shell(1180)
         val status = bounds(str(R.string.status_live))
-        val tabRow = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
-        assertTrue("the status line is in the tabs' row", status.top >= tabRow.top && status.bottom <= tabRow.bottom)
-        // Mark, name, tabs, status, switch, in that order.
+        val barTab = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
+        val lookTab = tab(Page.LOOK).fetchSemanticsNode().boundsInRoot
         val name = bounds(str(R.string.app_name))
         val control = theSwitch().fetchSemanticsNode().boundsInRoot
-        assertTrue(name.right <= tabRow.left && tab(tabs.last()).fetchSemanticsNode().boundsInRoot.right <= status.left && status.right <= control.left)
+        // Left navigation drawer stacks destinations vertically beside the top status bar and wide page.
+        assertTrue("tabs stack vertically in the left drawer", lookTab.top >= barTab.bottom)
+        assertTrue("drawer is to the left of the top status bar", barTab.right <= status.left && status.right <= control.left)
+        assertTrue("app name sits above the tabs in the expanded drawer", name.bottom <= barTab.top)
         rule.onNode(hasText("WIDE 348", substring = true)).assertExists()
     }
 
-    @Test fun at960TheHeaderIsStillOneRowAndThePageHasNoPanel() {
+    @Test fun at960TheShellUsesLeftRailAndOnePane() {
         shell(960)
         val status = bounds(str(R.string.status_live))
-        val tabRow = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
-        assertTrue("the status line is in the tabs' row", status.top >= tabRow.top && status.bottom <= tabRow.bottom)
-        assertTrue(tab(tabs.last()).fetchSemanticsNode().boundsInRoot.right <= status.left)
+        val barTab = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
+        val lookTab = tab(Page.LOOK).fetchSemanticsNode().boundsInRoot
+        assertTrue("tabs stack vertically in the left rail", lookTab.top >= barTab.bottom)
+        assertTrue("rail is to the left of the top status bar", barTab.right <= status.left)
         theSwitch().assertExists()
         rule.onNode(hasText("MID 0", substring = true)).assertExists()
     }
 
-    @Test fun below760TheHeaderTakesTwoRows() {
-        shell(700)
+    @Test fun below600TheShellUsesFloatingBottomPill() {
+        shell(412)
         val status = bounds(str(R.string.status_live))
         val tabRow = tab(Page.BAR).fetchSemanticsNode().boundsInRoot
-        // One UI 9 narrow layout: compact top toolbar with status + switch, floating bottom navigation capsule with tabs.
+        // One UI 9 compact layout (<600dp): floating top bar with status + glass action pill, floating bottom navigation capsule.
         assertTrue("the bottom navigation capsule is below the status line", tabRow.top >= status.bottom)
         val control = theSwitch().fetchSemanticsNode().boundsInRoot
         assertTrue("the switch is beside the status line", control.left >= status.right)

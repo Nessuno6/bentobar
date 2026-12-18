@@ -278,9 +278,9 @@ private fun shortTime(millis: Long): String = Dates.format(Dates.timeSkeleton(Da
 @Composable
 fun EventRow(e: Calendar.Event, close: () -> Unit) {
     val range = if (e.allDay) stringResource(R.string.calendar_all_day) else shortTime(e.begin) + " – " + shortTime(e.end)
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { close(); Calendar.open(e) }.pointerHoverIcon(PointerIcon.Hand)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { close(); Calendar.open(e) }.pointerHoverIcon(PointerIcon.Hand)
         .padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 4.dp, height = 30.dp).clip(RoundedCornerShape(2.dp)).background(Color(e.color or 0xFF000000.toInt())))
+        Box(Modifier.size(width = 4.dp, height = 30.dp).clip(CircleShape).background(Color(e.color or 0xFF000000.toInt())))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(e.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

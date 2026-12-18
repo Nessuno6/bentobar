@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -176,7 +177,7 @@ fun PlanTime(plan: PlanATime.Plan?, now: ZonedDateTime, time: (moment: Long) -> 
             interactionSource = source,
             modifier = Modifier.fillMaxWidth().height(32.dp).focusRequester(slider)
                 // The menus' ring for what the keyboard is on: with a thumb of its own, Material's slider shows none.
-                .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp)) else Modifier)
+                .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
                 // Up and Down go on to the control above or below. Material's slider would take them as Right and Left:
                 // whoever walks down the menu with the arrow keys would start a plan here, and never get past it.
                 .onPreviewKeyEvent { e ->
@@ -191,7 +192,7 @@ fun PlanTime(plan: PlanATime.Plan?, now: ZonedDateTime, time: (moment: Long) -> 
             },
             thumb = {
                 Box(Modifier.size(width = 4.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 4.dp, height = 16.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                    Box(Modifier.size(width = 4.dp, height = 16.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
             },
         )

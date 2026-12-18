@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -207,7 +208,7 @@ internal fun PositionBar(session: NowPlaying.Session) {
         if (session.canSeek) {
             val source = remember { MutableInteractionSource() }
             val focused by source.collectIsFocusedAsState()
-            val ring = RoundedCornerShape(10.dp)
+            val ring = RoundedCornerShape(12.dp)
             // 32 dp high, all of it taking the pointer. Material's own minimum of 48 would push the buttons below apart, so
             // it is switched off here; the slider is then as high as its thumb's slot, which is why that slot is 32 dp high
             // around a 16 dp bar (with a 16 dp slot only the middle half of the 32 dp would take the pointer).
@@ -233,7 +234,7 @@ internal fun PositionBar(session: NowPlaying.Session) {
                     },
                     thumb = {
                         Box(Modifier.size(width = 4.dp, height = 32.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(width = 4.dp, height = 16.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                            Box(Modifier.size(width = 4.dp, height = 16.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                         }
                     },
                 )

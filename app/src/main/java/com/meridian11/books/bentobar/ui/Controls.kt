@@ -173,7 +173,7 @@ fun <T> RadioList(choices: List<Pair<T, String>>, selected: T?, onSelect: (T) ->
         choices.forEach { (value, text) ->
             val chosen = value == selected
             val interaction = remember { MutableInteractionSource() }
-            Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+            Row(Modifier.fillMaxWidth().recoil(interaction, 0.99f).heightIn(min = 36.dp)
                 .states(interaction, radius = Radius.small)
                 .selectable(chosen, interaction, indication = null, role = Role.RadioButton) { if (!chosen) onSelect(value) }
                 .padding(end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -206,15 +206,14 @@ fun <T> CheckList(groups: List<Pair<String?, List<CheckItem<T>>>>, checked: (T) 
             items.forEach { item ->
                 val on = checked(item.key)
                 val interaction = remember { MutableInteractionSource() }
-                Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                Row(Modifier.fillMaxWidth().recoil(interaction, 0.99f).heightIn(min = 36.dp)
                     .states(interaction, radius = Radius.small)
                     .toggleable(on, interaction, indication = null, role = Role.Checkbox) { onCheck(item.key, it) }
                     .semantics { contentDescription = item.said }
                     .padding(end = Space.xs), verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(18.dp)) {
-                        val corner = CornerRadius(4.dp.toPx())
                         if (on) {
-                            drawRoundRect(c.accent, cornerRadius = corner)
+                            drawCircle(c.accent, size.minDimension / 2f)
                             val tick = androidx.compose.ui.graphics.Path().apply {
                                 moveTo(size.width * 0.26f, size.height * 0.52f)
                                 lineTo(size.width * 0.43f, size.height * 0.69f)
@@ -224,7 +223,7 @@ fun <T> CheckList(groups: List<Pair<String?, List<CheckItem<T>>>>, checked: (T) 
                                 join = androidx.compose.ui.graphics.StrokeJoin.Round))
                         } else {
                             val w = 1.5.dp.toPx()
-                            drawRoundRect(c.ink3, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), corner, style = Stroke(w))
+                            drawCircle(c.ink3, (size.minDimension - w) / 2f, style = Stroke(w))
                         }
                     }
                     Spacer(Modifier.width(10.dp))
@@ -259,7 +258,7 @@ fun SwitchRow(label: String, checked: Boolean, help: String? = null, enabled: Bo
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
     // The whole row is the switch: clicking the label toggles it, and a screen reader hears its name.
-    Row(Modifier.fillMaxWidth().heightIn(min = Target.row)
+    Row(Modifier.fillMaxWidth().recoil(interaction, 0.99f).heightIn(min = Target.row)
         .states(interaction, radius = Radius.small)
         .toggleable(checked, interaction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange)
         .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -285,11 +284,13 @@ internal fun BentoField(value: TextFieldValue, onValue: (TextFieldValue) -> Unit
     val several = lines > 1
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
+    val fieldShape = if (several) RoundedCornerShape(16.dp) else CircleShape
+    val stateRadius = if (several) 16.dp else 999.dp
     BasicTextField(value, onValue,
         modifier.heightIn(min = Target.control)
-            .states(interaction, ground = false)
-            .background(c.sunk, RoundedCornerShape(Radius.medium))
-            .then(if (marked) Modifier.border(1.dp, c.warnInk, RoundedCornerShape(Radius.medium)) else Modifier)
+            .states(interaction, radius = stateRadius, ground = false)
+            .background(c.sunk, fieldShape)
+            .then(if (marked) Modifier.border(1.dp, c.warnInk, fieldShape) else Modifier)
             .semantics { contentDescription = label },
         textStyle = Bento.type.body.copy(color = c.ink), singleLine = !several, minLines = lines, maxLines = if (several) 2 * lines else 1,
         cursorBrush = SolidColor(c.accent), interactionSource = interaction,
@@ -530,14 +531,17 @@ fun Modifier.states(interaction: InteractionSource, radius: Dp = Radius.medium, 
     }
 }
 
-/** A switch as it looks: the track, and the thumb that travels. What is around it takes the click (`toggleable`), as with Material's. */
+/** One UI 9 switch: solid 44x24dp pill track with a 20dp #FCFCFF circular thumb inset 2dp, 250ms decelerate travel. */
 @Composable
 fun SwitchMark(checked: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val c = Bento.colors
-    val at by animateFloatAsState(if (checked) 1f else 0f, Motion.spec(tween(Motion.LIFT)), label = "switch")
-    Canvas(modifier.size(40.dp, 24.dp).alpha(if (enabled) 1f else DIMMED)) {
+    val at by animateFloatAsState(if (checked) 1f else 0f, Motion.spec(tween(Motion.SWITCH, easing = Motion.easing)), label = "switch")
+    Canvas(modifier.size(44.dp, 24.dp).alpha(if (enabled) 1f else DIMMED)) {
         drawRoundRect(lerp(c.edge, c.accent, at), cornerRadius = CornerRadius(size.height / 2))
-        drawCircle(lerp(c.panel, c.onPrimary, at), 9.dp.toPx(), Offset(12.dp.toPx() + at * 16.dp.toPx(), size.height / 2))
+        val thumbR = 10.dp.toPx()
+        val startX = 2.dp.toPx() + thumbR
+        val travel = size.width - 4.dp.toPx() - thumbR * 2f
+        drawCircle(Color(0xFFFCFCFF), thumbR, Offset(startX + at * travel, size.height / 2))
     }
 }
 
@@ -583,32 +587,32 @@ fun BentoButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier
     }
 }
 
-/** A square tonal button with one glyph (Order's arrows); [description] is its spoken name. Not [filled], it has no ground of its own (an area's +). */
+/** A circular tonal button with one glyph (Order's arrows); [description] is its spoken name. Not [filled], it has no ground of its own (an area's +). */
 @Composable
 fun BentoIconButton(icon: String, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, filled: Boolean = true) {
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
-    Box(modifier.size(Target.control).alpha(if (enabled) 1f else DIMMED)
-        .states(interaction)
-        .background(if (filled) c.sunk else Color.Transparent, RoundedCornerShape(Radius.medium))
+    Box(modifier.recoil(interaction, 0.96f).size(Target.control).alpha(if (enabled) 1f else DIMMED)
+        .states(interaction, radius = 999.dp)
+        .background(if (filled) c.sunk else Color.Transparent, CircleShape)
         .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center) {
         SymIcon(icon, size = 18.sp, color = if (filled) c.ink else c.ink2, contentDescription = description)
     }
 }
 
-/** A quiet button that opens a short menu of [choices] and shows the [chosen] one (an item's Area, with one area in use). */
+/** A capsule button that opens a short menu of [choices] and shows the [chosen] one (an item's Area, with one area in use). */
 @Composable
 fun <T> MenuButton(choices: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit, modifier: Modifier = Modifier) {
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(Modifier.width(132.dp.ofText()).heightIn(min = Target.control)
-            .states(interaction)
-            .background(c.sunk, RoundedCornerShape(Radius.medium))
+        Row(Modifier.recoil(interaction, 0.96f).width(132.dp.ofText()).heightIn(min = Target.control)
+            .states(interaction, radius = 999.dp)
+            .background(c.sunk, CircleShape)
             .clickable(interaction, indication = null, role = Role.DropdownList) { open = true }
-            .padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(choices.firstOrNull { it.first == chosen }?.second.orEmpty(), Modifier.weight(1f), style = Bento.type.strong, color = c.ink, maxLines = lines())
             SymIcon(Sym.EXPAND_MORE, size = 18.sp, color = c.ink2)
         }
@@ -638,7 +642,7 @@ fun Segment(parts: List<SegmentPart>, chosen: Int, onChoose: (Int) -> Unit, modi
     val c = Bento.colors
     val mirrored = !sides && LocalLayoutDirection.current == LayoutDirection.Rtl
     val type = Bento.type
-    val at by animateFloatAsState(chosen.toFloat(), Motion.spec(tween(Motion.NEIGHBOURS)), label = "segment")
+    val at by animateFloatAsState(chosen.toFloat(), Motion.spec(tween(Motion.SWITCH, easing = Motion.easing)), label = "segment")
     // Where each part was placed and how wide, for the raised part that is drawn behind them.
     var spans by remember { mutableStateOf(listOf<Pair<Int, Int>>()) }
     Layout({
@@ -646,11 +650,11 @@ fun Segment(parts: List<SegmentPart>, chosen: Int, onChoose: (Int) -> Unit, modi
             val interaction = remember { MutableInteractionSource() }
             val up = i == chosen
             val ink = if (part.enabled) c.ink else c.ink3
-            Row(Modifier.heightIn(min = SEGMENT_PART)
-                .states(interaction, radius = Radius.small, ground = !up)
+            Row(Modifier.recoil(interaction, 0.98f).heightIn(min = SEGMENT_PART)
+                .states(interaction, radius = 999.dp, ground = !up)
                 .selectable(up, interaction, indication = null, enabled = part.enabled, role = role) { onChoose(i) }
                 .then(if (part.spoken != null) Modifier.clearAndSetSemantics { contentDescription = part.spoken } else Modifier)
-                .padding(horizontal = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                .padding(horizontal = 12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 if (part.icon != null) {
                     SymIcon(part.icon, size = 15.sp, color = ink)
                     Spacer(Modifier.width(6.dp))
@@ -659,7 +663,7 @@ fun Segment(parts: List<SegmentPart>, chosen: Int, onChoose: (Int) -> Unit, modi
                     color = ink, maxLines = lines(), overflow = TextOverflow.Ellipsis)
             }
         }
-    }, modifier.heightIn(min = Target.control).background(track, RoundedCornerShape(Radius.medium)).padding(3.dp).selectableGroup().drawBehind {
+    }, modifier.heightIn(min = Target.control).background(track, CircleShape).padding(3.dp).selectableGroup().drawBehind {
         if (chosen !in parts.indices || spans.size != parts.size) return@drawBehind
         val from = spans[at.toInt().coerceIn(parts.indices)]
         val to = spans[kotlin.math.ceil(at).toInt().coerceIn(parts.indices)]
@@ -667,7 +671,7 @@ fun Segment(parts: List<SegmentPart>, chosen: Int, onChoose: (Int) -> Unit, modi
         val w = from.second + (to.second - from.second) * f
         // The parts' places are counted from the start: from right to left that is the right edge.
         val x = (from.first + (to.first - from.first) * f).let { if (mirrored) size.width - it - w else it }
-        val r = CornerRadius(Radius.small.toPx())
+        val r = CornerRadius(size.height / 2f)
         // The contact shadow that lifts it off the track.
         drawRoundRect(Color.Black.copy(alpha = if (c.dark) 0.40f else 0.14f), Offset(x, 1.dp.toPx()), Size(w, size.height), r)
         drawRoundRect(c.raised, Offset(x, 0f), Size(w, size.height), r)
@@ -714,9 +718,9 @@ fun FilterField(text: String, onText: (String) -> Unit, label: String, modifier:
     var value by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
     BasicTextField(value, { value = it; if (it.text != text) onText(it.text) },
-        modifier.fillMaxWidth().heightIn(min = Target.control)
-            .states(interaction, ground = false)
-            .background(c.sunk, RoundedCornerShape(Radius.medium))
+        modifier.fillMaxWidth().heightIn(min = OneUiGlassTokens.InputPillHeight)
+            .states(interaction, radius = 999.dp, ground = false)
+            .background(c.sunk, CircleShape)
             .focusRequester(focus)
             .onPreviewKeyEvent {
                 when {
@@ -730,7 +734,7 @@ fun FilterField(text: String, onText: (String) -> Unit, label: String, modifier:
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (text.isNotBlank()) onSubmit?.invoke() }, onDone = { if (text.isNotBlank()) onSubmit?.invoke() }),
         decorationBox = { inner ->
-            Row(Modifier.padding(start = Space.m, end = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Space.l, end = Space.m), verticalAlignment = Alignment.CenterVertically) {
                 SymIcon(Sym.SEARCH, size = 16.sp, color = c.ink3)
                 Spacer(Modifier.width(Space.s))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

@@ -7,20 +7,29 @@ import org.junit.Test
 
 /** The settings window's one model: three layouts by width, one panel at most, and what the header's status line says. */
 class WindowLayoutTest {
-    @Test fun below760TheHeaderTakesTwoRowsAndThereIsNoPanel() {
-        val l = windowLayout(700)
-        assertEquals(WindowClass.NARROW, l.kind)
-        assertEquals(0, l.panelDp)
-        assertEquals(16, l.marginDp)
+    @Test fun below600IsCompactWith10DpMarginAndNoPanel() {
+        for (w in listOf(360, 412, 599)) {
+            val l = windowLayout(w)
+            assertEquals("at $w", WindowClass.NARROW, l.kind)
+            assertEquals("at $w", 0, l.panelDp)
+            assertEquals("at $w", 10, l.marginDp)
+        }
     }
 
-    @Test fun from760To1099OnePaneAtFullWidth() {
-        for (w in listOf(760, 960, 1099)) {
+    @Test fun from600To1099OnePaneAtFullWidth() {
+        for (w in listOf(600, 760, 960, 1099)) {
             val l = windowLayout(w)
             assertEquals("at $w", WindowClass.MID, l.kind)
             assertEquals("at $w", 0, l.panelDp)
-            assertEquals("at $w", 24, l.marginDp)
+            assertEquals("at $w", 20, l.marginDp)
         }
+    }
+
+    @Test fun shortWindowsCollapseHeroHeaders() {
+        assertEquals(true, windowLayout(800, heightDp = 380).compactHeight)
+        assertEquals(true, windowLayout(412, heightDp = 479).compactHeight)
+        assertEquals(false, windowLayout(412, heightDp = 480).compactHeight)
+        assertEquals(false, windowLayout(1180, heightDp = 800).compactHeight)
     }
 
     @Test fun from1100APaneAndOnePanel348Wide() {

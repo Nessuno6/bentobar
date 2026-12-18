@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -420,7 +421,7 @@ internal fun StatusBadge(text: String, kind: Kind) {
         Kind.GOOD -> scheme.primaryContainer to scheme.onPrimaryContainer
         Kind.LATE -> scheme.errorContainer to scheme.onErrorContainer
     }
-    Box(Modifier.height(22.dp).clip(RoundedCornerShape(11.dp)).background(fill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.height(22.dp).clip(CircleShape).background(fill).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
         Text(text, style = MaterialTheme.typography.labelMedium, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

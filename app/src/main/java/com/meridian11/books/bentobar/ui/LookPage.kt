@@ -69,7 +69,7 @@ import com.meridian11.books.bentobar.widget.WidgetUpdater
 @Composable
 fun LookPage() {
     val cfg by Store.config.collectAsState()
-    PageColumn(Modifier.testTag("look")) {
+    PageColumn(Modifier.testTag("look"), heroTitle = stringResource(R.string.page_look)) {
         PageSection(stringResource(R.string.look_items))
         PageCard {
             // A command more than a setting: a press puts every item in that area, and one is chosen only while they all are in it

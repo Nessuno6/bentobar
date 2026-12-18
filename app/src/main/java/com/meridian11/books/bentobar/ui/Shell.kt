@@ -2,10 +2,11 @@ package com.meridian11.books.bentobar.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +36,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,15 +45,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -59,13 +62,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -86,54 +88,81 @@ import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.bar.BarStatus
 import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
-import kotlinx.coroutines.launch
 
-/** The settings window's three layouts. */
+/** The settings window's three adaptive layouts (One UI 9 breakpoints: <600 compact, 600..1099 medium, >=1100 wide). */
 enum class WindowClass {
-    /** Below 760: the header in two rows, one thing at a time under the preview. */
+    /** Below 600dp: phone portrait / cover screen / split-screen third — floating bottom glass pill, single column. */
     NARROW,
-    /** 760 to 1099: one thing at a time at full width under the preview. */
+    /** 600 to 1099dp: tablet portrait / unfolded foldable / phone landscape — left navigation rail, single column. */
     MID,
-    /** From 1100: the bar's list and one panel beside it. */
+    /** From 1100dp: tablet landscape / desktop — left navigation drawer + Bar list and one side panel. */
     WIDE,
 }
 
 /**
- * What a window's width makes of the settings window: one model at every width, the bar's list and one panel chosen
- * by the switch. There is no layout with two panels: a wider window gives the list the room.
+ * Adaptive window layout: one model at every size. [panelDp] is the side panel's width on WIDE windows,
+ * [compactHeight] is true when the window is shorter than 480dp (e.g. phone landscape — hero headers collapse).
  */
-data class WindowLayout(val kind: WindowClass, /** The panel's width beside the list, 0 where there is no room for one. */ val panelDp: Int) {
-    /** The window's margin, also under the cards. */
-    val marginDp: Int get() = if (kind == WindowClass.NARROW) 16 else 24
+data class WindowLayout(
+    val kind: WindowClass,
+    val panelDp: Int,
+    val compactHeight: Boolean = false,
+) {
+    /** One UI 9 horizontal page margin: 10dp on compact phones, 20dp on medium, 24dp on wide. */
+    val marginDp: Int get() = when (kind) {
+        WindowClass.NARROW -> 10
+        WindowClass.MID -> 20
+        WindowClass.WIDE -> 24
+    }
 }
 
 /**
- * The layout of a window [widthDp] wide. The design's widths are for the standard text size: at a larger one
- * ([fontScale] above 1) the window is counted in text sizes, so that at twice the size a window of 1180 is laid out as
- * one of 590 is (it holds as many words), and a panel beside the list grows with its words.
+ * Clearances provided by [Shell] so full-bleed scrolling pages clear the floating top and bottom chrome
+ * while still scrolling smoothly underneath the progressive edge veils.
  */
-fun windowLayout(widthDp: Int, fontScale: Float = 1f): WindowLayout {
+data class ShellPadding(
+    val top: Dp = 0.dp,
+    val bottom: Dp = 24.dp,
+    val hasBottomPill: Boolean = false,
+)
+
+/**
+ * Computes the adaptive layout for a window [widthDp] wide (and optional [heightDp] tall) at [fontScale].
+ * Breakpoints follow One UI 9 / Android 17 adaptive rules (<600 compact, 600+ left rail/drawer, 1100+ list-detail).
+ */
+fun windowLayout(widthDp: Int, fontScale: Float = 1f, heightDp: Int = 800): WindowLayout {
     val scale = fontScale.coerceAtLeast(1f)
     val width = (widthDp / scale).toInt()
+    val short = heightDp < 480
     return when {
-        width >= 1500 -> WindowLayout(WindowClass.WIDE, (420 * scale).toInt())
-        width >= 1100 -> WindowLayout(WindowClass.WIDE, (348 * scale).toInt())
-        width >= 760 -> WindowLayout(WindowClass.MID, 0)
-        else -> WindowLayout(WindowClass.NARROW, 0)
+        width >= 1500 -> WindowLayout(WindowClass.WIDE, (420 * scale).toInt(), short)
+        width >= 1100 -> WindowLayout(WindowClass.WIDE, (348 * scale).toInt(), short)
+        width >= 600 -> WindowLayout(WindowClass.MID, 0, short)
+        else -> WindowLayout(WindowClass.NARROW, 0, short)
     }
 }
 
 /** The layout of the window a page is drawn in ([Shell] provides it). */
 val LocalWindowLayout = compositionLocalOf { windowLayout(1180) }
 
-/** The header's tabs, in their order. */
+/** Floating-chrome clearances for full-bleed scrolling content ([Shell] provides it). */
+val LocalShellPadding = compositionLocalOf { ShellPadding() }
+
+/** The navigation destinations, in order. */
 val tabs: List<Page> = Page.entries
 
+/** One UI icon glyph for each top-level destination. */
+internal fun Page.glyph(): String = when (this) {
+    Page.BAR -> Sym.WIDGETS
+    Page.LOOK -> Sym.PALETTE
+    Page.SETUP -> Sym.SETTINGS
+    Page.ABOUT -> Sym.INFO
+    Page.SEARCH -> Sym.SEARCH
+    Page.NANO -> Sym.AUTO_AWESOME
+}
+
 /**
- * What the header's status line says: what the strip is actually doing, not just whether the service is on. While it
- * is off the line names the one step left, on every tab: the control beside it, or Setup's own, takes it. While
- * Presenting mode is on ([presenting]) and the bar is there, the line says that: the bar is all but empty on purpose,
- * and the switch that says why is on Look. No bar at all (a full-screen app, a panel over it) is said first.
+ * What the header's status line says: what the strip is actually doing, not just whether the service is on.
  */
 @StringRes
 fun statusLine(running: Boolean, enabled: Boolean, status: BarStatus, presenting: Boolean = false): Int = when {
@@ -154,11 +183,8 @@ fun statusLine(running: Boolean, enabled: Boolean, status: BarStatus, presenting
 
 /** The dot before the status line. The line's words say the state; the dot only agrees with them. */
 enum class StatusTone {
-    /** The bar is in the status bar. */
     LIVE,
-    /** The bar is not on screen right now, and nothing is asked of anyone. */
     WAITING,
-    /** BentoBar is off: one step is left. */
     STEP,
 }
 
@@ -166,12 +192,12 @@ fun statusTone(running: Boolean, enabled: Boolean, status: BarStatus, presenting
     if (!running) StatusTone.STEP else if (statusLine(running, enabled, status, presenting) == R.string.status_live) StatusTone.LIVE else StatusTone.WAITING
 
 /**
- * The settings window: a header row directly under the system's caption and in its color (mark and name, the tabs,
- * the status line, one control), and the page under it. Nothing is placed in the caption: its ground is painted,
- * and everything else starts below [insets]' top. Below 760 the header takes two rows.
- *
- * The control is the labelled switch while BentoBar runs and "Turn on" while it is off; on the Setup tab, while
- * off, the header has the status only, since Setup's own Turn on is then the one filled button on the screen.
+ * One UI 9 adaptive shell:
+ * - Compact (<600dp): full-bleed edge-to-edge scrolling content recorded into a shared backdrop layer,
+ *   softened by top & bottom progressive edge veils, with floating top glass action pill and floating
+ *   56dp bottom navigation glass capsule.
+ * - Medium / Wide (>=600dp): One UI 9 left navigation rail / collapsible drawer + compact top bar
+ *   (respecting system caption insets) and full-height content pane.
  */
 @Composable
 fun Shell(
@@ -187,123 +213,117 @@ fun Shell(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val c = Bento.colors
+    val backdrop = rememberOneUiBackdropState()
     BoxWithConstraints(Modifier.fillMaxSize().background(c.surface)) {
-        val layout = windowLayout(maxWidth.value.toInt(), LocalDensity.current.fontScale)
+        val layout = windowLayout(maxWidth.value.toInt(), LocalDensity.current.fontScale, maxHeight.value.toInt())
         val narrow = layout.kind == WindowClass.NARROW
-        CompositionLocalProvider(LocalWindowLayout provides layout, LocalContentColor provides c.ink) {
-            Box(Modifier.fillMaxSize()) {
-                Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxWidth().background(c.chrome).windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                        Header(layout.kind, page, onPage, running, enabled, status, presenting, onEnabled, onTurnOn)
-                    }
-                    // The page's name is no longer written above it: a screen reader still hears it when the page changes.
-                    val title = stringResource(page.title)
-                    Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                        .semantics { paneTitle = title }, content = content)
-                }
-                // One UI 9 floating glass bottom navigation capsule on narrow/phone windows.
-                if (narrow) {
+        val insetPadding = insets.asPaddingValues()
+        val topInset = insetPadding.calculateTopPadding()
+        val bottomInset = insetPadding.calculateBottomPadding()
+        val shellPad = if (narrow) {
+            ShellPadding(
+                top = topInset + COMPACT_TOP_HEIGHT,
+                bottom = bottomInset + OneUiGlassTokens.BottomNavHeight + 8.dp + 16.dp,
+                hasBottomPill = true,
+            )
+        } else {
+            ShellPadding(
+                top = 0.dp,
+                bottom = bottomInset + Space.xl,
+                hasBottomPill = false,
+            )
+        }
+        val title = stringResource(page.title)
+
+        CompositionLocalProvider(
+            LocalWindowLayout provides layout,
+            LocalShellPadding provides shellPad,
+            LocalOneUiBackdrop provides backdrop,
+            LocalContentColor provides c.ink,
+        ) {
+            if (narrow) {
+                // Full-bleed edge-to-edge phone shell: content scrolls beneath progressive edge veils and floating glass pills.
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .oneUiBackdropSource(backdrop)
+                            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal))
+                            .semantics { paneTitle = title },
+                        content = content,
+                    )
+
+                    OneUiTopEdgeVeil(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        topInsets = insets.only(WindowInsetsSides.Top),
+                        extraHeight = COMPACT_TOP_HEIGHT,
+                    )
+
+                    OneUiBottomEdgeVeil(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        height = OneUiGlassTokens.EdgeVeilBottom + bottomInset,
+                    )
+
+                    CompactFloatingTopBar(
+                        page = page,
+                        running = running,
+                        enabled = enabled,
+                        status = status,
+                        presenting = presenting,
+                        onEnabled = onEnabled,
+                        onTurnOn = onTurnOn,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                    )
+
                     BottomNavCapsule(
                         page = page,
                         onPage = onPage,
                         step = !running,
-                        modifier = Modifier.align(Alignment.BottomCenter)
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                             .padding(bottom = 8.dp, start = 10.dp, end = 10.dp),
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Header(kind: WindowClass, page: Page, onPage: (Page) -> Unit, running: Boolean, enabled: Boolean, status: BarStatus, presenting: Boolean,
-                   onEnabled: (Boolean) -> Unit, onTurnOn: () -> Unit) {
-    val line = stringResource(statusLine(running, enabled, status, presenting))
-    val tone = statusTone(running, enabled, status, presenting)
-    val wide = kind == WindowClass.WIDE
-    if (kind == WindowClass.NARROW) Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Mark(stringResource(R.string.app_name))
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
-                Status(line, tone, Modifier.fillMaxWidth(), atEnd = false)
-            }
-            Spacer(Modifier.width(Space.m))
-            Control(page, running, enabled, onEnabled, onTurnOn)
-        }
-    } else Row(Modifier.fillMaxWidth().heightIn(min = Target.tab).padding(horizontal = if (wide) Space.xl else Space.l), verticalAlignment = Alignment.CenterVertically) {
-        Mark(null)
-        Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.app_name), style = Bento.type.title.copy(letterSpacing = (-0.1).sp), color = Bento.colors.ink, maxLines = 1)
-        Spacer(Modifier.width(if (wide) 22.dp else 12.dp))
-        Tabs(page, onPage, step = !running, pad = if (wide) 14.dp else 10.dp, gap = 2.dp)
-        Spacer(Modifier.width(if (wide) Space.l else Space.m))
-        Status(line, tone, Modifier.weight(1f), atEnd = true)
-        Spacer(Modifier.width(if (wide) 28.dp else 14.dp))
-        Control(page, running, enabled, onEnabled, onTurnOn)
-    }
-}
-
-/** One UI 9 floating glass bottom navigation capsule (56dp tall, 4dp inner padding, 48dp selected inner capsule, max 430dp wide). */
-@Composable
-private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, modifier: Modifier = Modifier) {
-    val c = Bento.colors
-    val glass = if (c.dark) Color(0xCC3A3A3D) else Color(0xCCFCFCFF)
-    val rim = if (c.dark) Color(0x1FFFFFFF) else Color(0x0D000000)
-    val selectedBg = if (c.dark) Color(0x3DFFFFFF) else Color(0x21000000)
-    val elevation = if (c.dark) 0.dp else 4.dp
-    Row(
-        modifier
-            .widthIn(max = 430.dp.ofText())
-            .heightIn(min = 56.dp)
-            .shadow(elevation, CircleShape, clip = false)
-            .clip(CircleShape)
-            .background(glass, CircleShape)
-            .border(1.dp, rim, CircleShape)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabs.forEach { p ->
-            val chosen = p == page
-            val interaction = remember { MutableInteractionSource() }
-            val glyph = when (p) {
-                Page.BAR -> Sym.WIDGETS
-                Page.LOOK -> Sym.PALETTE
-                Page.SETUP -> Sym.TUNE
-                Page.ABOUT -> Sym.INFO
-                Page.SEARCH -> Sym.SEARCH
-                Page.NANO -> Sym.AUTO_AWESOME
-            }
-            Box(
-                Modifier
-                    .recoil(interaction, 0.96f)
-                    .widthIn(min = 52.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(CircleShape)
-                    .background(if (chosen) selectedBg else Color.Transparent, CircleShape)
-                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        SymIcon(glyph, size = 22.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
-                        if (p == Page.SETUP && step) {
-                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
-                        }
-                    }
-                    Text(
-                        stringResource(p.label),
-                        style = Bento.type.help.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal),
-                        color = if (chosen) c.ink else c.ink2,
-                        maxLines = 1,
+            } else {
+                // Medium / Wide (>=600dp): One UI 9 left navigation rail / collapsible drawer + main pane.
+                var drawerExpanded by rememberSaveable(layout.kind) { mutableStateOf(layout.kind == WindowClass.WIDE && !layout.compactHeight) }
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                ) {
+                    NavRailDrawer(
+                        page = page,
+                        onPage = onPage,
+                        step = !running,
+                        expanded = drawerExpanded,
+                        onToggleExpanded = { drawerExpanded = !drawerExpanded },
+                        modifier = Modifier.fillMaxHeight().windowInsetsPadding(insets.only(WindowInsetsSides.Bottom)),
                     )
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        WideTopBar(
+                            page = page,
+                            running = running,
+                            enabled = enabled,
+                            status = status,
+                            presenting = presenting,
+                            onEnabled = onEnabled,
+                            onTurnOn = onTurnOn,
+                            wide = layout.kind == WindowClass.WIDE,
+                        )
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .oneUiBackdropSource(backdrop)
+                                .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom))
+                                .semantics { paneTitle = title },
+                            content = content,
+                        )
+                    }
                 }
             }
         }
@@ -311,63 +331,310 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
 }
 
 /**
- * The tabs. A click, or Enter or Space on the tab that has the keyboard, changes the page at once; the arrow keys
- * (and Home and End) carry the keyboard from tab to tab without changing it. The underline travels to the chosen tab.
+ * Compact (<600dp) floating top bar over the top progressive edge veil:
+ * app mark + title + live status on the left, and a One UI 9 floating 48dp glass action pill on the right.
  */
 @Composable
-private fun Tabs(page: Page, onPage: (Page) -> Unit, step: Boolean, pad: Dp, gap: Dp, modifier: Modifier = Modifier) {
+private fun CompactFloatingTopBar(
+    page: Page,
+    running: Boolean,
+    enabled: Boolean,
+    status: BarStatus,
+    presenting: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onTurnOn: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val line = stringResource(statusLine(running, enabled, status, presenting))
+    val tone = statusTone(running, enabled, status, presenting)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = COMPACT_TOP_HEIGHT)
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Mark(stringResource(R.string.app_name))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.app_name),
+                style = Bento.type.heading.copy(letterSpacing = (-0.1).sp),
+                color = Bento.colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Status(line, tone, Modifier.fillMaxWidth(), atEnd = false)
+        }
+        if (running || page != Page.SETUP) {
+            Spacer(Modifier.width(Space.s))
+            Box(
+                Modifier
+                    .heightIn(min = OneUiGlassTokens.TopPillHeight)
+                    .oneUiGlass(CircleShape)
+                    .padding(horizontal = if (running) 12.dp else 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Control(page, running, enabled, onEnabled, onTurnOn, compact = true)
+            }
+        }
+    }
+}
+
+/** Compact top bar for >=600dp layouts beside the left navigation rail/drawer. */
+@Composable
+private fun WideTopBar(
+    page: Page,
+    running: Boolean,
+    enabled: Boolean,
+    status: BarStatus,
+    presenting: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onTurnOn: () -> Unit,
+    wide: Boolean,
+) {
+    val line = stringResource(statusLine(running, enabled, status, presenting))
+    val tone = statusTone(running, enabled, status, presenting)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Target.tab)
+            .padding(horizontal = if (wide) Space.xl else Space.l),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(page.title),
+            style = Bento.type.heading,
+            color = Bento.colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(Space.l))
+        Status(line, tone, Modifier.weight(1f), atEnd = true)
+        if (running || page != Page.SETUP) {
+            Spacer(Modifier.width(if (wide) Space.l else Space.m))
+            Control(page, running, enabled, onEnabled, onTurnOn, compact = false)
+        }
+    }
+}
+
+/**
+ * One UI 9 adaptive left navigation rail / collapsible drawer (>=600dp, references/09 §2):
+ * Same background as the page (separated by space, no harsh border), collapsible between a 76dp icon rail
+ * and a 228dp drawer with 48dp rows and 16dp rounded-rectangle selection highlight.
+ */
+@Composable
+private fun NavRailDrawer(
+    page: Page,
+    onPage: (Page) -> Unit,
+    step: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val c = Bento.colors
-    val type = Bento.type
+    val selectedBg = if (c.dark) OneUiGlassTokens.SelectedCapsuleDark else OneUiGlassTokens.SelectedCapsuleLight
+    val width by animateDpAsState(
+        targetValue = if (expanded) DRAWER_WIDTH else RAIL_WIDTH,
+        animationSpec = Motion.spec(tween(Motion.SWITCH, easing = Motion.easing)),
+        label = "drawer-width",
+    )
     val requesters = remember { tabs.map { FocusRequester() } }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
-    // Where each tab stands in the row (left and right edge, px), for the underline.
-    val spans = remember { mutableStateMapOf<Page, Pair<Float, Float>>() }
-    val left = remember { Animatable(0f) }
-    val right = remember { Animatable(0f) }
-    var under by remember { mutableStateOf<Page?>(null) }
-    val target = spans[page]
-    LaunchedEffect(page, target) {
-        target ?: return@LaunchedEffect
-        // It travels only for a change of tab: the first placing and a resized window put it where it belongs at once.
-        if (under == null || under == page) {
-            left.snapTo(target.first); right.snapTo(target.second)
-        } else {
-            launch { left.animateTo(target.first, Motion.spec(tween(Motion.NEIGHBOURS))) }
-            right.animateTo(target.second, Motion.spec(tween(Motion.NEIGHBOURS)))
+    val toggleInteraction = remember { MutableInteractionSource() }
+
+    Column(
+        modifier
+            .width(width)
+            .background(c.surface)
+            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Target.tab)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
+        ) {
+            Box(
+                Modifier
+                    .recoil(toggleInteraction, 0.96f)
+                    .size(Target.tab)
+                    .clip(CircleShape)
+                    .states(toggleInteraction, radius = 999.dp)
+                    .clickable(toggleInteraction, indication = null, role = Role.Button, onClick = onToggleExpanded),
+                contentAlignment = Alignment.Center,
+            ) {
+                Mark(stringResource(R.string.app_name), side = 24.dp)
+            }
+            if (expanded) {
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    stringResource(R.string.app_name),
+                    style = Bento.type.title.copy(letterSpacing = (-0.1).sp),
+                    color = c.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        under = page
+        Spacer(Modifier.height(Space.s))
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tabs.forEachIndexed { i, p ->
+                val chosen = p == page
+                val interaction = remember { MutableInteractionSource() }
+                val navModifier = Modifier
+                    .fillMaxWidth()
+                    .recoil(interaction, 0.98f)
+                    .focusRequester(requesters[i])
+                    .onKeyEvent { e ->
+                        val to = when (e.key) {
+                            Key.DirectionDown, Key.DirectionRight -> i + forward
+                            Key.DirectionUp, Key.DirectionLeft -> i - forward
+                            Key.MoveHome -> 0
+                            Key.MoveEnd -> tabs.lastIndex
+                            else -> return@onKeyEvent false
+                        }
+                        if (e.type == KeyEventType.KeyDown && to in tabs.indices && to != i) requesters[to].requestFocus()
+                        true
+                    }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (chosen) selectedBg else Color.Transparent, RoundedCornerShape(16.dp))
+                    .states(interaction, radius = 16.dp, ground = !chosen)
+                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
+
+                if (expanded) {
+                    Row(
+                        navModifier
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box {
+                            SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
+                            if (p == Page.SETUP && step) {
+                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            stringResource(p.label),
+                            style = if (chosen) Bento.type.strong else Bento.type.label,
+                            color = if (chosen) c.ink else c.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Column(
+                        navModifier
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box {
+                            SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
+                            if (p == Page.SETUP && step) {
+                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            stringResource(p.label),
+                            style = Bento.type.navLabel.copy(fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal),
+                            color = if (chosen) c.ink else c.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
     }
-    Row(modifier.selectableGroup().drawBehind {
-        if (under != null) drawRect(c.accent, Offset(left.value + pad.toPx(), size.height - 8.dp.toPx()),
-            Size((right.value - left.value - 2 * pad.toPx()).coerceAtLeast(0f), 2.dp.toPx()))
-    }, horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-        tabs.forEachIndexed { i, p ->
+}
+
+/**
+ * One UI 9 floating glass bottom navigation capsule (references/06 §1):
+ * 56dp tall, 2dp inner pad for >=5 items (4dp for <=4), 48dp selected inner capsule with jump + pulse recoil,
+ * 24dp icon + 2dp gap + 10sp bold-when-selected label, max 430dp wide, 24dp backdrop blur glass.
+ */
+@Composable
+private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, modifier: Modifier = Modifier) {
+    val c = Bento.colors
+    val selectedBg = if (c.dark) OneUiGlassTokens.SelectedCapsuleDark else OneUiGlassTokens.SelectedCapsuleLight
+    val pad = if (tabs.size >= 5) 2.dp else 4.dp
+    Row(
+        modifier
+            .widthIn(max = 430.dp.ofText())
+            .heightIn(min = OneUiGlassTokens.BottomNavHeight)
+            .oneUiGlass(CircleShape)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = pad, vertical = 4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { p ->
             val chosen = p == page
             val interaction = remember { MutableInteractionSource() }
-            Row(Modifier
-                .onPlaced { spans[p] = it.positionInParent().x.let { x -> x to x + it.size.width } }
-                .heightIn(min = Target.tab)
-                .focusRequester(requesters[i])
-                .onKeyEvent { e ->
-                    val to = when (e.key) {
-                        Key.DirectionRight -> i + forward
-                        Key.DirectionLeft -> i - forward
-                        Key.MoveHome -> 0
-                        Key.MoveEnd -> tabs.lastIndex
-                        else -> return@onKeyEvent false
-                    }
-                    if (e.type == KeyEventType.KeyDown && to in tabs.indices && to != i) requesters[to].requestFocus()
-                    true
+            // One UI 9 tab jump pulse: indicator jumps immediately, starts darker & slightly inset, relaxes over 350ms.
+            val pulse = remember { Animatable(0f) }
+            LaunchedEffect(chosen) {
+                if (chosen) {
+                    pulse.snapTo(1f)
+                    pulse.animateTo(0f, Motion.spec(tween(Motion.RECOIL_RELEASE, easing = Motion.easing)))
                 }
-                .states(interaction, inset = 8.dp)
-                .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
-                .padding(horizontal = pad),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(p.label), style = if (chosen) type.strong else type.label, color = if (chosen) c.ink else c.ink2, maxLines = 1)
-                // Setup has a step waiting. The status line says so in words; the dot only points at the tab.
-                if (p == Page.SETUP && step) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(Modifier.size(7.dp).background(c.warnInk, CircleShape))
+            }
+            Box(
+                Modifier
+                    .recoil(interaction, 0.96f)
+                    .widthIn(min = 56.dp, max = 96.dp)
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (chosen) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                val s = 1f - 0.04f * pulse.value
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .background(
+                                selectedBg.copy(alpha = (selectedBg.alpha * (1f + 1.2f * pulse.value)).coerceAtMost(0.65f)),
+                                CircleShape,
+                            ),
+                    )
+                }
+                Column(
+                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box {
+                        SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
+                        if (p == Page.SETUP && step) {
+                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        stringResource(p.label),
+                        style = Bento.type.navLabel.copy(fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal),
+                        color = if (chosen) c.ink else c.ink2,
+                        maxLines = 1,
+                    )
                 }
             }
         }
@@ -386,16 +653,32 @@ private fun Status(text: String, tone: StatusTone, modifier: Modifier, atEnd: Bo
 }
 
 @Composable
-private fun Control(page: Page, running: Boolean, enabled: Boolean, onEnabled: (Boolean) -> Unit, onTurnOn: () -> Unit) {
+private fun Control(
+    page: Page,
+    running: Boolean,
+    enabled: Boolean,
+    onEnabled: (Boolean) -> Unit,
+    onTurnOn: () -> Unit,
+    compact: Boolean = false,
+) {
     when {
-        // Only meaningful once the service runs.
         running -> {
             val interaction = remember { MutableInteractionSource() }
-            Row(Modifier.heightIn(min = Target.control).states(interaction, ground = false)
-                .toggleable(enabled, interaction, indication = null, role = Role.Switch, onValueChange = onEnabled),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.show_in_status_bar), style = Bento.type.small, color = Bento.colors.ink2, maxLines = 1)
-                Spacer(Modifier.width(10.dp))
+            Row(
+                Modifier
+                    .recoil(interaction, 0.96f)
+                    .heightIn(min = Target.control)
+                    .states(interaction, radius = 999.dp, ground = false)
+                    .toggleable(enabled, interaction, indication = null, role = Role.Switch, onValueChange = onEnabled),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!compact) {
+                    Text(stringResource(R.string.show_in_status_bar), style = Bento.type.small, color = Bento.colors.ink2, maxLines = 1)
+                    Spacer(Modifier.width(10.dp))
+                } else {
+                    Text(stringResource(R.string.show_in_status_bar), style = Bento.type.help, color = Bento.colors.ink2, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                }
                 SwitchMark(enabled)
             }
         }
@@ -421,5 +704,8 @@ internal fun Mark(description: String?, side: Dp = 24.dp) {
     }
 }
 
+private val COMPACT_TOP_HEIGHT = 64.dp
+private val RAIL_WIDTH = 76.dp
+private val DRAWER_WIDTH = 228.dp
 private val MARK_BOX = Color(0xFF133F43)
 private val MARK_RICE = Color(0xFFF2FAF7)

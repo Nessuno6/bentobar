@@ -646,8 +646,8 @@ private fun ItemView(entry: StripEntry, look: StripLook, events: StripEvents, gl
     // resize per frame.
     val appear = remember { androidx.compose.animation.core.Animatable(if (events.appearing) 0f else 1f) }
     LaunchedEffect(Unit) {
-        if (events.appearing) appear.animateTo(1f, Motion.spec(androidx.compose.animation.core.tween(180,
-            easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f))))
+        if (events.appearing) appear.animateTo(1f, Motion.spec(androidx.compose.animation.core.tween(Motion.SETTLE,
+            easing = Motion.easing)))
     }
     val alert = StripContent.capsule(s)
     val color = when (s.tone) {
@@ -780,7 +780,7 @@ private fun VolumeTrack(slider: BarSlider, held: Float?, handle: Boolean, look: 
     // were still on its way when the pointer lets go would draw the fill a step back first.
     val glided by androidx.compose.animation.core.animateFloatAsState(slider.level.coerceIn(0f, 1f),
         if (held != null) androidx.compose.animation.core.snap()
-        else Motion.spec(androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing)), label = "level")
+        else Motion.spec(androidx.compose.animation.core.tween(Motion.SHORT, easing = Motion.easing)), label = "level")
     val level = held ?: glided
     val track = look.sliderTrack
     // Muted, the fill is drawn solid in the color its strength gives on the bar: its round end lies over the

@@ -114,12 +114,16 @@ class ShellPicturesTest {
             val palette = if (isDark) Palette.Dark else Palette.Light
             val bitmap = picture("header-$width-${if (isDark) "dark" else "light"}${if (on) "" else "-off"}")
             assertEquals(width, bitmap.width)
-            // The caption's ground and the header's are one; the page's starts under the header (64dp compact toolbar below 760).
-            val header = CAPTION + if (width < 760) 64 else 52
+            // One UI 9 unified surface: caption + top chrome (64dp full-bleed edge veil below 600dp, 48dp rail top bar >=600dp).
+            val header = CAPTION + if (width < 600) 64 else 48
             for (x in listOf(2, width / 2, width - 3)) {
                 assertColor("the caption's ground at $x", palette.chrome, bitmap, x, 2)
-                assertColor("the header's last line at $x", palette.chrome, bitmap, x, header - 1)
-                assertColor("the page's first line at $x", palette.surface, bitmap, x, header)
+                if (width >= 600) {
+                    assertColor("the header's last line at $x", palette.chrome, bitmap, x, header - 1)
+                    assertColor("the page's first line at $x", palette.surface, bitmap, x, header)
+                } else if (x != width / 2) {
+                    assertColor("the page's margin ground at $x", palette.surface, bitmap, x, bitmap.height / 2)
+                }
             }
         }
     }
@@ -135,6 +139,9 @@ class ShellPicturesTest {
 
     @Config(qualifiers = "w640dp-h780dp-mdpi")
     @Test fun at640() = window(640)
+
+    @Config(qualifiers = "w412dp-h840dp-mdpi")
+    @Test fun at412() = window(412)
 
     /** The controls on the tokens, each on the ground it is made for. */
     @Config(qualifiers = "w720dp-h420dp-mdpi")

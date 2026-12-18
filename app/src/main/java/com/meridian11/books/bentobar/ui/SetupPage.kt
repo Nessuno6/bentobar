@@ -102,7 +102,7 @@ internal fun accessRows(types: List<ItemType>): List<Access> = Access.entries.fi
 fun SetupPage(setup: SetupState, declined: Boolean, wontAsk: Set<String>, types: List<ItemType> = Items.all, onTurnOn: () -> Unit) {
     val activity = LocalActivity.current ?: return
     val running = setup.serviceOn
-    PageColumn(Modifier.testTag("setup")) {
+    PageColumn(Modifier.testTag("setup"), heroTitle = stringResource(R.string.page_setup)) {
         PageSection(stringResource(R.string.setup_turn_on_title)) {
             if (running) Good(stringResource(R.string.setup_on))
             else Text(stringResource(R.string.setup_needed), style = Bento.type.small.copy(fontWeight = FontWeight.SemiBold), color = Bento.colors.warnInk)

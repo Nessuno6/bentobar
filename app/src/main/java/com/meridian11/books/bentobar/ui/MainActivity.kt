@@ -19,8 +19,16 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,6 +89,7 @@ class MainActivity : ComponentActivity() {
         Notify.channels(this)
         enableEdgeToEdge()
         captionInHeaderColor()
+        enableHighRefreshRate()
         // Recreated (theme, language, text size or density changed): stay where the user was, and
         // don't act on the launch intent again (it could ask for a permission twice).
         if (savedInstanceState == null) {
@@ -111,6 +120,24 @@ class MainActivity : ComponentActivity() {
         val ground = WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND
         val buttons = WindowInsetsController.APPEARANCE_LIGHT_CAPTION_BARS
         window.insetsController?.setSystemBarsAppearance(if (light) ground or buttons else ground, ground or buttons)
+    }
+
+    /** Request the display's highest refresh rate (e.g. 120 Hz on Galaxy displays) and boost frame rate on touch. */
+    private fun enableHighRefreshRate() {
+        runCatching {
+            val d = display ?: return
+            val cur = d.mode
+            val best = d.supportedModes
+                .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+            if (best != null) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = best.modeId
+                    preferredRefreshRate = best.refreshRate
+                }
+            }
+            window.frameRateBoostOnTouchEnabled = true
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -294,8 +321,26 @@ class MainActivity : ComponentActivity() {
                     Page.NANO -> NanoPage(handoff = nanoHandoff, onConsumed = { nanoHandoff = null })
                 }
             }
-            // Last, so it's drawn over the page (in a Box, later children are on top).
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+            // Last, so it's drawn over the page (One UI 9 capsule toast/snackbar floating above the bottom chrome).
+            val narrow = LocalWindowLayout.current.kind == WindowClass.NARROW
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = if (narrow) 80.dp else 16.dp)) { data ->
+                val c = Bento.colors
+                val bg = if (c.dark) Color(0xF24D4D52) else Color(0xF23A3A3D)
+                val fg = Color(0xFFFCFCFF)
+                Row(
+                    Modifier
+                        .shadow(if (c.dark) 0.dp else 4.dp, CircleShape, clip = false)
+                        .background(bg, CircleShape)
+                        .padding(start = 18.dp, end = if (data.visuals.actionLabel != null) 8.dp else 18.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(data.visuals.message, style = Bento.type.body, color = fg, modifier = Modifier.weight(1f, fill = false))
+                    data.visuals.actionLabel?.let { action ->
+                        Spacer(Modifier.width(Space.s))
+                        BentoButton(action, { data.performAction() }, kind = ButtonKind.TEXT)
+                    }
+                }
+            }
         }
     }
 

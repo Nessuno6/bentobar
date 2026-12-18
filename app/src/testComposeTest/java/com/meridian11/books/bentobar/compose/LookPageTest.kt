@@ -232,7 +232,7 @@ class LookPageTest {
         picture("look-paste-refused")
     }
 
-    @Test @Config(sdk = [37], qualifiers = "w700dp-h1400dp-mdpi")
+    @Test @Config(sdk = [37], qualifiers = "w480dp-h1400dp-mdpi")
     fun inANarrowWindowAChoiceStandsUnderItsName() {
         show()
         val name = bounds(str(R.string.look_position))
@@ -240,7 +240,7 @@ class LookPageTest {
         assertTrue("the list is under the name", left.top >= name.bottom)
         assertTrue("and begins where the name does", left.left - name.left < 40f)
         val copy = rule.onNode(hasText(str(R.string.look_copy))).fetchSemanticsNode().boundsInRoot
-        assertTrue("nothing leaves the window", copy.right <= 700f && rule.onNode(hasText(str(R.string.look_paste))).fetchSemanticsNode().boundsInRoot.right <= 700f)
+        assertTrue("nothing leaves the window", copy.right <= 480f && rule.onNode(hasText(str(R.string.look_paste))).fetchSemanticsNode().boundsInRoot.right <= 480f)
         picture("look-narrow")
     }
 }

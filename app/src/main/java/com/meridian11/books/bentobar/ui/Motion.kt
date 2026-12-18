@@ -28,16 +28,24 @@ object Motion {
      * fade only goes with a move. Every one of them is run through [spec], and Compose stretches it by the system's
      * animator scale, so "No animations" and the system's "Remove animations" both make it happen at once.
      */
-    /** A row picked up rises and takes its shadow; over the preview it becomes the item's chip, and a chip a row. A switch's knob. */
-    const val LIFT = 120
-    /** The rows around a move make room; a segment's raised part and the tabs' underline travel. */
-    const val NEIGHBOURS = 160
+    /** A row picked up rises and takes its shadow; over the preview it becomes the item's chip, and a chip a row. */
+    const val LIFT = 150
+    /** The rows around a move make room; a segment's raised part and the tabs' indicator travel. */
+    const val NEIGHBOURS = 200
     /** A dropped row settles; the panel's content slides in from the side it turned to. */
-    const val SETTLE = 180
+    const val SETTLE = 200
     /** A row that was not dropped anywhere travels back where it came from. */
     const val BACK = 200
     /** An area starts or closes: the rows travel to their lanes, or back into the one list. */
-    const val AREA = 200
+    const val AREA = 250
+    /** One UI 9 switch thumb travel (250ms, default easing). */
+    const val SWITCH = 250
+    /** One UI 9 go-to-top entrance (200ms) and quick fade exit (150ms). */
+    const val GO_TO_TOP = 200
+    const val SHORT = 150
+    /** One UI 9 page push (450ms) and pop (400ms). */
+    const val PAGE_PUSH = 450
+    const val PAGE_POP = 400
     /**
      * A note with Undo (a removed row's slip, a closed or removed area's, the library's "Added", Look's line) stands
      * this long, then only the note goes: the change can still be undone. [NoteClock] says what holds it meanwhile.
@@ -54,6 +62,8 @@ object Motion {
 
     /** One UI 9 default decelerate-dominant easing (`cubic-bezier(0.22, 0.25, 0, 1)`). */
     val easing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
+    /** One UI 9 page-push easing (`cubic-bezier(0.22, 0.5, 0, 1)`). */
+    val pushEasing = CubicBezierEasing(0.22f, 0.5f, 0f, 1f)
     /** One UI 9 press recoil durations: 100ms linear press, 350ms decelerate release. */
     const val RECOIL_PRESS = 100
     const val RECOIL_RELEASE = 350

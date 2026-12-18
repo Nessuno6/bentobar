@@ -461,7 +461,7 @@ class SetupPageTest {
         rule.runOnIdle { assertEquals(listOf("dismiss", "decline", "agree"), answers) }
     }
 
-    @Test @Config(sdk = [37], qualifiers = "w700dp-h1100dp-mdpi")
+    @Test @Config(sdk = [37], qualifiers = "w480dp-h1100dp-mdpi")
     fun inANarrowWindowTheDisclosureKeepsItsTwoButtons() {
         disclosure()
         rule.onNode(hasTestTag("disclosure-decline")).performScrollTo().assertExists()
@@ -469,7 +469,7 @@ class SetupPageTest {
         picture("firstrun-1-consent-narrow")
     }
 
-    @Test @Config(sdk = [37], qualifiers = "w700dp-h1900dp-mdpi")
+    @Test @Config(sdk = [37], qualifiers = "w480dp-h1900dp-mdpi")
     fun inANarrowWindowAPermissionsButtonGoesUnderItsWords() {
         setup(SetupState())
         val name = rule.onNode(hasText(str(R.string.setup_calendar_title))).fetchSemanticsNode().boundsInRoot
@@ -502,7 +502,7 @@ class SetupPageTest {
         picture("about-dark")
     }
 
-    @Test @Config(sdk = [37], qualifiers = "w700dp-h1900dp-mdpi")
+    @Test @Config(sdk = [37], qualifiers = "w480dp-h1900dp-mdpi")
     fun inANarrowWindowAboutIsOneColumn() {
         window(Page.ABOUT, running = true) { AboutPage() }
         val app = rule.onNode(hasText(str(R.string.about_tagline))).fetchSemanticsNode().boundsInRoot

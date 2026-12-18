@@ -63,7 +63,7 @@ private class PrivacyNote(val key: String, val icon: String, val name: String, v
 @Composable
 fun AboutPage() {
     val two = LocalWindowLayout.current.kind != WindowClass.NARROW
-    PageColumn(Modifier.testTag("about"), width = if (two) ABOUT_WIDTH else PAGE_WIDTH) {
+    PageColumn(Modifier.testTag("about"), width = if (two) ABOUT_WIDTH else PAGE_WIDTH, heroTitle = stringResource(R.string.page_about)) {
         if (two) Row(horizontalArrangement = Arrangement.spacedBy(Space.xl)) {
             Column(Modifier.weight(1f)) { TheApp(); OpenSource() }
             Column(Modifier.weight(1.1f)) { Privacy(); PrivacyByItem() }
@@ -145,7 +145,7 @@ private fun PrivacyByItem() {
             val shown = note.key in open
             val toggle = { open = if (shown) open - note.key else open + note.key }
             val interaction = remember { MutableInteractionSource() }
-            Row(Modifier.fillMaxWidth().heightIn(min = Target.row).testTag("privacy:${note.key}")
+            Row(Modifier.fillMaxWidth().recoil(interaction, 0.99f).heightIn(min = Target.row).testTag("privacy:${note.key}")
                 .states(interaction, radius = Radius.small, inset = Space.xs)
                 .clickable(interaction, indication = null, role = Role.Button, onClick = toggle)
                 .semantics { if (shown) collapse { toggle(); true } else expand { toggle(); true } },
@@ -171,8 +171,8 @@ private fun SubHead(text: String) {
 private fun Link(text: String, onClick: () -> Unit) {
     val c = Bento.colors
     val interaction = remember { MutableInteractionSource() }
-    Row(Modifier.padding(top = Space.xs).offset(x = -Space.s).heightIn(min = Target.control)
-        .states(interaction, radius = Radius.small, veil = c.accent)
+    Row(Modifier.recoil(interaction, 0.96f).padding(top = Space.xs).offset(x = -Space.s).heightIn(min = Target.control)
+        .states(interaction, radius = 999.dp, veil = c.accent)
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
         .padding(horizontal = Space.s), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = Bento.type.small.copy(fontWeight = FontWeight.Medium), color = c.accent)

@@ -1,5 +1,11 @@
 package com.meridian11.books.bentobar.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -215,19 +223,32 @@ private fun NanoAssistantScreen(
     }
 
     val scroll = rememberScrollState()
-    val bottomClear = if (layout.kind == WindowClass.NARROW) 88.dp else Space.xl
+    val shellPad = LocalShellPadding.current
+    val density = LocalDensity.current
+    val topPad = if (shellPad.top > 0.dp) shellPad.top + Space.s else Space.l
+    val bottomClear = if (shellPad.hasBottomPill) shellPad.bottom + 64.dp else shellPad.bottom
+    val showThumbPill by remember(scroll, layout.kind, density) {
+        derivedStateOf {
+            layout.kind == WindowClass.NARROW && scroll.value > with(density) { 180.dp.toPx() }
+        }
+    }
+    val showGoToTop by remember(scroll, density) {
+        derivedStateOf { scroll.value > with(density) { 280.dp.toPx() } }
+    }
     val icon = if (buildMode) Sym.AUTO_AWESOME else Sym.SEARCH
     val headingText = stringResource(if (buildMode) R.string.item_nano_title else R.string.nano_page_search)
     val subtitleText = stringResource(if (buildMode) R.string.nano_menu_subtitle else R.string.nano_search_subtitle)
     val fieldHint = stringResource(if (buildMode) R.string.nano_build_hint else R.string.nano_filter_hint)
 
+    val pageBackdrop = rememberOneUiBackdropState()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .oneUiBackdropSource(pageBackdrop)
                 .verticalScroll(scroll)
-                .padding(start = layout.marginDp.dp, end = layout.marginDp.dp, top = Space.l, bottom = bottomClear)
+                .padding(start = layout.marginDp.dp, end = layout.marginDp.dp, top = topPad, bottom = bottomClear)
                 .testTag(if (buildMode) "nano-page" else "search-page"),
         ) {
             // Header
@@ -243,7 +264,7 @@ private fun NanoAssistantScreen(
             Spacer(Modifier.height(Space.l))
 
             // Input card (One UI 26dp flat surface)
-            Column(Modifier.fillMaxWidth().background(c.panel, RoundedCornerShape(Radius.large)).padding(Space.l)) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radius.large)).background(c.panel).padding(Space.l)) {
                 FilterField(
                     text = query,
                     onText = {
@@ -369,7 +390,8 @@ private fun NanoAssistantScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(c.panel, RoundedCornerShape(Radius.large))
+                        .clip(RoundedCornerShape(Radius.large))
+                        .background(c.panel)
                         .padding(Space.l)
                         .testTag("nano-page-create"),
                 ) {
@@ -418,7 +440,8 @@ private fun NanoAssistantScreen(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(c.panel, RoundedCornerShape(Radius.large))
+                        .clip(RoundedCornerShape(Radius.large))
+                        .background(c.panel)
                         .padding(Space.l)
                         .testTag("nano-page-matches"),
                 ) {
@@ -452,6 +475,70 @@ private fun NanoAssistantScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // One UI 9 thumb-zone floating glass search/ask capsule + Go-to-top on compact screens when scrolled.
+        androidx.compose.runtime.CompositionLocalProvider(LocalOneUiBackdrop provides pageBackdrop) {
+            if (layout.kind == WindowClass.NARROW) {
+                AnimatedVisibility(
+                    visible = showThumbPill,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = shellPad.bottom, start = layout.marginDp.dp, end = layout.marginDp.dp),
+                    enter = fadeIn(Motion.spec(tween(Motion.GO_TO_TOP, easing = Motion.easing))) +
+                        scaleIn(Motion.spec(tween(Motion.GO_TO_TOP, easing = Motion.easing)), initialScale = 0.92f),
+                    exit = fadeOut(Motion.spec(tween(Motion.SHORT, easing = Motion.easing))) +
+                        scaleOut(Motion.spec(tween(Motion.SHORT, easing = Motion.easing)), targetScale = 0.92f),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        val pillInteraction = remember { MutableInteractionSource() }
+                        Row(
+                            Modifier
+                                .weight(1f, fill = false)
+                                .widthIn(min = 200.dp, max = 300.dp)
+                                .height(46.dp)
+                                .recoil(pillInteraction, 0.96f)
+                                .oneUiGlass(CircleShape)
+                                .clickable(pillInteraction, indication = null, role = Role.Button) {
+                                    scope.launch {
+                                        scroll.animateScrollTo(0)
+                                        runCatching { focus.requestFocus() }
+                                    }
+                                }
+                                .padding(horizontal = Space.l)
+                                .testTag("nano-thumb-search"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SymIcon(icon, size = 18.sp, color = c.ink2)
+                            Spacer(Modifier.width(Space.s))
+                            Text(
+                                query.ifBlank { fieldHint },
+                                style = Bento.type.body,
+                                color = if (query.isBlank()) c.ink3 else c.ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        OneUiGoToTop(
+                            visible = showGoToTop,
+                            description = stringResource(R.string.go_to_top),
+                            onClick = { scope.launch { scroll.animateScrollTo(0) } },
+                        )
+                    }
+                }
+            } else {
+                OneUiGoToTop(
+                    visible = showGoToTop,
+                    description = stringResource(R.string.go_to_top),
+                    onClick = { scope.launch { scroll.animateScrollTo(0) } },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 20.dp),
+                )
             }
         }
     }

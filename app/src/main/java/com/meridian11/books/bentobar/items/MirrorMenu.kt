@@ -104,7 +104,7 @@ internal fun MirrorMenu(item: ItemConfig, host: MenuHost) {
 @Composable
 private fun Picture(content: @Composable () -> Unit) {
     val words = stringResource(R.string.mirror_picture)
-    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(Color.Black)
+    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black)
         .semantics { contentDescription = words }, contentAlignment = Alignment.Center) { content() }
 }
 

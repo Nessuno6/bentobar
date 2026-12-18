@@ -19,7 +19,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -27,8 +31,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.Typeface as ComposeTypeface
+import java.io.File
 
 /**
  * The settings window's colors: BentoBar's own, mint on deep teal, the same on every device. (The bar's popups sit
@@ -133,10 +137,12 @@ class Type(private val family: FontFamily?, private val rtl: Boolean = false) {
         TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp,
             textDirection = if (rtl) TextDirection.Content else TextDirection.Unspecified, textAlign = if (rtl) TextAlign.Right else TextAlign.Unspecified)
 
+    /** 32 / 700: One UI 9 collapsible hero title. */
+    val hero = style(32, 38, FontWeight.Bold)
     /** 26 / 600: the disclosure page's title. */
     val display = style(26, 32, FontWeight.SemiBold)
-    /** 20 / 600: reserved for a page heading. */
-    val heading = style(20, 26, FontWeight.SemiBold)
+    /** 20 / 700: One UI 9 compact toolbar / page heading. */
+    val heading = style(20, 26, FontWeight.Bold)
     /** 16 / 600: an item's name in Options, section titles, the wordmark. */
     val title = style(16, 22, FontWeight.SemiBold)
     /** 14 / 600: list and area titles, the chosen tab, buttons. */
@@ -149,6 +155,8 @@ class Type(private val family: FontFamily?, private val rtl: Boolean = false) {
     val small = style(13, 18, FontWeight.Normal)
     /** 12 / 400: help, keycaps, part labels. */
     val help = style(12, 16, FontWeight.Normal)
+    /** 10 / 400: One UI 9 floating bottom navigation pill label (Bold when selected). */
+    val navLabel = style(10, 13, FontWeight.Normal)
 }
 
 /** Numbers that tick keep their width. */
@@ -232,6 +240,22 @@ fun BentoBarTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable ()
     MaterialTheme(colorScheme = scheme, typography = typography, content = content)
 }
 
+@OptIn(ExperimentalTextApi::class)
+private val OneUiSansFamily: FontFamily? by lazy {
+    val vfFile = File("/system/fonts/OneUISans-VF.ttf")
+    if (vfFile.exists() && vfFile.canRead()) {
+        runCatching {
+            FontFamily(
+                Font(vfFile, FontWeight.Light, variationSettings = FontVariation.Settings(FontVariation.weight(300))),
+                Font(vfFile, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+                Font(vfFile, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+                Font(vfFile, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+                Font(vfFile, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+            )
+        }.getOrNull()
+    } else null
+}
+
 private fun family(vararg names: String): FontFamily? {
     for (n in names) {
         val t = Typeface.create(n, Typeface.NORMAL)
@@ -242,11 +266,10 @@ private fun family(vararg names: String): FontFamily? {
 
 private fun typography(): Typography {
     val base = Typography()
-    // Google Sans Flex is the Googlebook's UI font; older builds have google-sans-text.
-    val text = family("google-sans-flex") ?: family("google-sans-text") ?: family("google-sans") ?: return base
-    val display = family("google-sans-flex") ?: family("google-sans") ?: text
-    // Google Sans is spaced for 0 tracking; Material's defaults (0.25 to 0.5 sp) are tuned for Roboto
-    // and made body text look loosely set.
+    // One UI 9 system font (/system/fonts/OneUISans-VF.ttf, fallback `sec`), then Google Sans on desktop/non-Samsung devices.
+    val text = OneUiSansFamily ?: family("sec") ?: family("google-sans-flex") ?: family("google-sans-text") ?: family("google-sans") ?: return base
+    val display = OneUiSansFamily ?: family("sec") ?: family("google-sans-flex") ?: family("google-sans") ?: text
+    // One UI Sans and Google Sans are spaced for 0 tracking; Material's defaults (0.25 to 0.5 sp) are tuned for Roboto.
     fun TextStyle.t() = copy(fontFamily = text, letterSpacing = 0.sp)
     fun TextStyle.d() = copy(fontFamily = display, letterSpacing = 0.sp)
     return base.copy(
