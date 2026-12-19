@@ -12,8 +12,8 @@ android {
         applicationId = "com.meridian11.books.bentobar"
         minSdk = 37
         targetSdk = 37
-        versionCode = 42
-        versionName = "2.3.1-notch.8"
+        versionCode = 43
+        versionName = "2.3.1-notch.9"
     }
 
     // Release signing from ~/.config/bentobar (never committed). Absent -> unsigned release build.
@@ -58,9 +58,6 @@ android {
         abortOnError = true
         warningsAsErrors = false
         baseline = file("lint-baseline.xml")
-        // The cross-device library declares Fragment 1.0.0, which this check reads; the build resolves 1.3.6, which
-        // activity results need (LinkActivity), so the release build's check is a false alarm.
-        disable += "InvalidFragmentVersionForActivityResult"
     }
     buildFeatures {
         compose = true
@@ -84,9 +81,6 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    // Device batteries' link between two of the user's devices (items/Link): Google's Cross device SDK (developer preview).
-    implementation("com.google.ambient.crossdevice:crossdevice:0.1.0-preview01")
-    implementation("com.google.android.gms:play-services-dtdi:16.0.0-beta03")
     // Optional elevated reads without root via Shizuku (items/RootAccess + ShizukuService).
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)

@@ -152,8 +152,8 @@ object Priv {
         return null
     }
 
-    /** Companion battery list via Shizuku UserService first, or `app_process RootTool batteries` via `su`. */
-    fun companions(): Map<String, DevicesRules.Companion>? {
+    /** Raw companion battery lines via Shizuku UserService first, or `app_process RootTool batteries` via `su`. */
+    fun companionsRaw(): String? {
         val app = runCatching { Env.app }.getOrNull() ?: return null
         val shizuku = status(app)
         val uid = shizukuUid()
@@ -164,17 +164,20 @@ object Priv {
                 if (out == null) {
                     clearDeadService()
                 } else if (!out.startsWith("error\t")) {
-                    return DevicesRules.companions(out)
+                    return out
                 }
             }
         }
         if (PrivRules.trySu(shizuku, uid, suRefused)) {
             val apk = app.applicationInfo.sourceDir
             runSu("CLASSPATH=$apk app_process /system/bin ${RootTool::class.java.name} batteries", 8_000L, mountMaster = true)
-                ?.let { return DevicesRules.companions(it) }
+                ?.let { return it }
         }
         return null
     }
+
+    /** Companion battery list via Shizuku UserService first, or `app_process RootTool batteries` via `su`. */
+    fun companions(): Map<String, DevicesRules.Companion>? = companionsRaw()?.let(DevicesRules::companions)
 
     private fun runSu(command: String, timeoutMs: Long, mountMaster: Boolean): String? {
         if (suRefused) return null

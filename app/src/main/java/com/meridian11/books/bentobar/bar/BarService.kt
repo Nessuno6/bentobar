@@ -210,7 +210,8 @@ class BarController(private val service: AccessibilityService, val displayId: In
         override val started get() = this@BarController.started
         override val onScreen get() = strips.any { it.shown }
         // None on view: a strip shown and not measured yet has an invisible window, as one with nothing to draw has.
-        override val empty get() = onView.value.isEmpty()
+        // While another app (e.g. Dynamic Notch) claims the whole bar, keep sampling so shared popups follow the status bar.
+        override val empty get() = onView.value.isEmpty() && !com.meridian11.books.bentobar.items.Claims.claim.value.whole
         override val interactive get() = pm.isInteractive
         override val snapshot get() = snap
     }, updateLiveLook = !desk, tag = tag) { s, wasLight, done -> StatusBarScan.shoot(service, s, wasLight, done) }
@@ -474,13 +475,16 @@ class BarController(private val service: AccessibilityService, val displayId: In
      * bar. The bar's colours are read only while one is: the colour reader is told here when the first comes or the last
      * goes, and the readings owed meanwhile come then.
      */
+    private var colorEmpty = true
+
     private fun noteOnView() {
-        val none = onView.value.isEmpty()
         onView.value = strips.filter { it.shown && !it.pending && !it.empty }.mapTo(mutableSetOf()) { it.area }
         watchOutside()
-        if (onView.value.isEmpty() != none) {
-            trace("strip ${if (none) "on view" else "off view"}")
-            colors.contentChanged(!none)
+        val emptyNow = onView.value.isEmpty() && !com.meridian11.books.bentobar.items.Claims.claim.value.whole
+        if (emptyNow != colorEmpty) {
+            colorEmpty = emptyNow
+            trace("strip ${if (!emptyNow) "on view" else "off view"}")
+            colors.contentChanged(emptyNow)
         }
     }
 
@@ -1048,8 +1052,11 @@ class BarController(private val service: AccessibilityService, val displayId: In
     }
 
     /** Dynamic Notch ([com.meridian11.books.bentobar.items.ItemsProvider]): runs [id]'s click or opens its popup at [onScreen]. */
-    fun openAt(id: String, onScreen: Rect, hover: Boolean = false): Boolean =
-        started && menus.openAt(carrierStrip(), id, onScreen, hover)
+    fun openAt(id: String, onScreen: Rect, hover: Boolean = false): Boolean {
+        if (!started) return false
+        if (Store.config.value.color.reads) colors.scheduleDebounced(0L, followUp = false)
+        return menus.openAt(carrierStrip(), id, onScreen, hover)
+    }
 
     /** Closes the popup last opened via [openAt], if it is still open. */
     fun closeShared() = menus.closeShared()

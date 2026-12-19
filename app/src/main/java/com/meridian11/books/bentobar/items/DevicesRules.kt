@@ -186,8 +186,79 @@ object DevicesRules {
         RegexOption.IGNORE_CASE,
     )
 
+    private val WATCH_NAME = Regex(
+        """\b(watch\w*|galaxy\s+fit\w*|gear\s+(s\w*|fit\w*))\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** Fallback when neither LE Audio nor Samsung's companion list reported earbud sides (e.g. classic BR/EDR or no Shizuku/root). */
     fun looksLikeEarbuds(name: String): Boolean = EARBUD_NAME.containsMatchIn(name)
+
+    /** Fallback when a watch reports an uncategorized Bluetooth class (e.g. 0x1F00 or 0x0000). */
+    fun looksLikeWatch(name: String): Boolean = WATCH_NAME.containsMatchIn(name)
+
+    /** Maps Samsung's `SemCompanionDeviceBatteryInfo` deviceType + name to a displayable [Kind], or null for phones/unknown. */
+    fun companionKind(deviceType: Int?, name: String): Kind? = when {
+        deviceType == 4 || deviceType == 7 || deviceType == 11 -> Kind.WATCH
+        deviceType == 3 -> Kind.HEADPHONES
+        looksLikeWatch(name) -> Kind.WATCH
+        looksLikeEarbuds(name) -> Kind.HEADPHONES
+        name.contains("s pen", ignoreCase = true) || name.contains("stylus", ignoreCase = true) -> Kind.STYLUS
+        else -> null
+    }
+
+    /**
+     * Companion devices reported by Samsung's `semGetDeviceBatteryInfos()` that weren't already surfaced from Android's
+     * classic bonded-devices loop (e.g. a Galaxy Watch connected over BLE/Wearable or with an uncategorized BT class).
+     */
+    fun companionExtras(out: String, already: List<Audio>, bondedNames: Map<String, String> = emptyMap()): List<Audio> {
+        val byAddr = companions(out)
+        if (byAddr.isEmpty()) return emptyList()
+        val types = HashMap<String, Int>()
+        val names = HashMap<String, String>()
+        for (line in out.lineSequence()) {
+            val f = line.trim().split('\t')
+            if (f.size < 5 || f[0] != "device") continue
+            val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: continue
+            val type = f[2].trim().toIntOrNull()
+            // Keep a more specific device type (watch=4/7/11, buds=3) over generic type 1/2.
+            if (type != null && (address !in types || type in setOf(3, 4, 7, 11))) types[address] = type
+            val rawName = f.getOrNull(11)?.trim().orEmpty()
+            if (rawName.isNotEmpty() && address !in names) names[address] = rawName
+        }
+        val seenAddrs = already.map { it.address.uppercase() }.toSet()
+        val seenNames = already.map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        return byAddr.mapNotNull { (addr, comp) ->
+            if (addr in seenAddrs) return@mapNotNull null
+            val type = types[addr]
+            val resolvedName = names[addr]?.takeIf { it.isNotBlank() }
+                ?: bondedNames[addr]?.takeIf { it.isNotBlank() }
+                ?: if (type == 4 || type == 7 || type == 11) "Galaxy Watch" else ""
+            val kind = companionKind(type, resolvedName) ?: return@mapNotNull null
+            val name = resolvedName.ifBlank { if (kind == Kind.WATCH) "Galaxy Watch" else return@mapNotNull null }
+            if (name.trim().lowercase() in seenNames) return@mapNotNull null
+            val cls = when (kind) {
+                Kind.WATCH -> WEARABLE
+                Kind.HEADPHONES -> AUDIO_VIDEO
+                Kind.STYLUS -> 0x514
+                Kind.KEYBOARD -> 0x540
+                Kind.MOUSE -> 0x580
+                Kind.GAMEPAD -> 0x508
+                else -> return@mapNotNull null
+            }
+            Audio(
+                address = addr,
+                name = name,
+                level = comp.level,
+                main = true,
+                deviceClass = cls,
+                side = if (kind == Kind.HEADPHONES) comp.ears else null,
+                charging = comp.charging || comp.chargingEars != null,
+                chargingEars = if (kind == Kind.HEADPHONES) comp.chargingEars else null,
+                hasCase = kind == Kind.HEADPHONES && comp.case != null,
+            )
+        }
+    }
 
     /**
      * Which earbuds a pair's connected devices are: two or more, both; one that says its ear, that one; one LE Audio
@@ -225,7 +296,7 @@ object DevicesRules {
     // Bluetooth's class of device: the major class, and the peripheral minor classes that say keyboard, pointer or gamepad.
     const val AUDIO_VIDEO = 0x400
     private const val PERIPHERAL = 0x500
-    private const val WEARABLE = 0x700
+    const val WEARABLE = 0x700
     private const val MAJOR_MASK = 0x1F00
 
     /**

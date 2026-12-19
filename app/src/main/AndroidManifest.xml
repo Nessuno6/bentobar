@@ -16,9 +16,6 @@
     <!-- Device batteries' headphones: the battery level connected Bluetooth audio devices report. Asked for only from that
          item's menu ("Show headphones"); without it the item lists input devices only, as before. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- Device link's tile finds the device last linked with Google Play services' scan of your own devices, which asks
-         for it (Nearby devices, the same group as the line above). Never used to tell where the device is. -->
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <!-- Weather's My location, asked for only when an item chooses it: approximate only, never precise, and no background-location permission: Android gives the bar's accessibility service the location under the "while using the app" grant (how Play reads that is decided with the 1.4 submission). -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -55,6 +52,9 @@
         <package android:name="com.google.android.desktop.feedback" />
         <!-- Shizuku manager app, so Setup can show whether it's installed and launch it. -->
         <package android:name="moe.shizuku.manager" />
+        <!-- Better Ecosystem Services & its Connected devices plugin for cross-device battery sync (items/Link). -->
+        <package android:name="com.deangelis.betterecosystemservices" />
+        <package android:name="com.deangelis.betterecosystemservices.plugin.connecteddevices" />
     </queries>
 
     <!-- Google Play offers BentoBar only to devices that say they are a PC: Googlebooks and other
@@ -114,22 +114,6 @@
         <!-- "BentoBar menu": opens the bar's menu with every item, for the keyboard. A launcher entry so
              it can be given a shortcut in the system's keyboard shortcut settings (Action + / › Customize);
              BentoBar itself never reads keys. -->
-        <!--
-          Device batteries' link to the user's other device (items/Link): opens Google's device picker from the menu, and
-          is what Google Play services start on the device picked, with the LINK action, to accept. Finishes at once.
-        -->
-        <activity
-            android:name=".ui.LinkActivity"
-            android:exported="true"
-            android:theme="@style/Theme.BentoBar.Invisible"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTop"
-            android:taskAffinity="">
-            <intent-filter>
-                <action android:name="com.meridian11.books.bentobar.LINK" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
         <activity
             android:name=".ui.BarMenuActivity"
             android:exported="true"
@@ -417,12 +401,6 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
-
-        <!-- Pulled in transitively by crossdevice/nearby; BentoBar never uses exposure notifications. -->
-        <service
-            android:name="com.google.android.gms.nearby.exposurenotification.WakeUpService"
-            tools:ignore="MissingClass"
-            tools:node="remove" />
 
     </application>
 </manifest>

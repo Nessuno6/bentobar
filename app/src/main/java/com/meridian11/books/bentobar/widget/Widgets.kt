@@ -213,6 +213,7 @@ object WidgetUpdater {
      */
     private fun linked(own: List<com.meridian11.books.bentobar.items.DevicesRules.Device>): List<com.meridian11.books.bentobar.items.DevicesRules.Device> {
         val now = android.os.SystemClock.elapsedRealtime()
+        Link.follow(now)
         val fresh = Link.devices(own)
         if (fresh.isNotEmpty()) {
             linked = fresh

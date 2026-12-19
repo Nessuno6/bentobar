@@ -3,172 +3,295 @@ package com.meridian11.books.bentobar.items
 import com.meridian11.books.bentobar.items.DevicesRules.Device
 import com.meridian11.books.bentobar.items.DevicesRules.Ears
 import com.meridian11.books.bentobar.items.DevicesRules.Kind
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
- * What two linked BentoBars tell each other ([Link]): each its own battery and the devices it shows in Device batteries
- * (a watch, earbuds, a mouse), as a few lines of text. Pure, unit-tested ([DeviceLinkRulesTest]).
+ * Pure, unit-tested rules for BentoBar's Connected devices bridge to Better Ecosystem Services ([Link]).
  *
- *     bentobar-link 1
- *     self  TABLET  74  1  -     Tab S12 Ultra
- *     dev   WATCH   50  0  -     Galaxy Watch7
- *     dev   HEADPHONES 13 0 BOTH Galaxy Buds4 Pro
- *
- * Fields are separated by tabs: kind, level (-1: none), charging (0: not; 1 to 4: on a charger, how fast as
- * [ChargeSpeed], normal to super fast 2.0; a side that doesn't know the speed says 1), the ears (earbuds only, else -), and the name
- * last. A line that can't be read is left out; a message without its first line is none.
+ * Replaces Google's Cross-Device SDK with Better Ecosystem Services' end-to-end encrypted protocol
+ * (LAN Wi-Fi, Wi-Fi Direct, and Firebase Internet Relay), bridged locally via `BesDevicesProvider`.
  */
 object DeviceLinkRules {
-    const val HEADER = "bentobar-link 1"
+    /** The descriptor prefix of every device another paired device told us of. */
+    const val PREFIX = "link:"
 
-    /** A device's battery as one side says it. [level] null: the device has a battery without a level. */
-    data class Battery(val kind: Kind, val name: String, val level: Int?, val charging: Boolean, val ears: Ears? = null,
-                       val speed: ChargeSpeed? = null)
+    const val BES_PACKAGE = "com.deangelis.betterecosystemservices"
+    const val BES_PLUGIN_PACKAGE = "com.deangelis.betterecosystemservices.plugin.connecteddevices"
+    const val BES_MAIN_ACTIVITY = "com.deangelis.notificationsync.MainActivity"
+    const val BES_EXTRA_PAGE = "page"
+    const val BES_PAGE_CONNECTED_DEVICES = "connected_devices"
+    const val BES_PAGE_PAIRING = "set_general"
+    const val BES_PAGE_HOME = "home"
+    const val BES_RELEASES_URL = "https://github.com/Nessuno6/BetterEcosystemServices/releases/latest"
 
-    /** What one side says: its own device and the devices it shows. */
-    data class Status(val self: Battery, val devices: List<Battery>)
+    const val BES_AUTHORITY = "com.deangelis.betterecosystemservices.devices"
+    const val BES_URI = "content://$BES_AUTHORITY/devices"
 
-    /** A message is sent this often while linked, and at once on linking. */
-    const val EVERY_MS = 30_000L
-    /** Slower send cadence while Bluetooth media audio (A2DP/LE Audio) is actively streaming, to avoid radio contention. */
-    const val AUDIO_EVERY_MS = 90_000L
-    /** A status older than this is not shown: the other side stopped sending (long enough to survive Doze delays). */
-    const val STALE_MS = 10 * EVERY_MS
-    /** How long an outbound or incoming link waits to settle before giving up so the menu does not stay stuck. */
-    const val CONNECT_TIMEOUT_MS = 20_000L
+    const val METHOD_PUSH = "push"
+    const val METHOD_REFRESH = "refresh"
+    const val EXTRA_PAYLOAD = "payload"
+    const val EXTRA_OK = "ok"
 
-    /**
-     * Whether Apple's peer-to-peer Wi-Fi (AWDL) is up, from the names of the network interfaces that are up: Quick Share
-     * to an iPhone, iPad or Mac brings one up (`awdl0`, with its low-latency companion `llw0`) for as long as it sends.
-     * The link holds the same radio, and Quick Share stalled beside it, so the link gives way while AWDL is up.
-     */
-    fun awdl(upInterfaces: Collection<String>): Boolean =
-        upInterfaces.any { n -> AWDL_PREFIXES.any { n.startsWith(it, ignoreCase = true) } }
-    private val AWDL_PREFIXES = listOf("awdl", "llw")
+    const val EXTRA_PLUGIN_INSTALLED = "plugin_installed"
+    const val EXTRA_PAIRED = "paired"
+    const val EXTRA_PAUSED = "paused"
+    const val EXTRA_SHARING_ENABLED = "sharing_enabled"
+    const val EXTRA_PEER_COUNT = "peer_count"
+    const val EXTRA_ONLINE_COUNT = "online_count"
+    const val EXTRA_PEER_NAMES = "peer_names"
 
-    /**
-     * How often the link looks for AWDL, the share sheet and Quick Share while it is open, opening, or waiting for them
-     * to end: the share sheet comes about a second before Quick Share, which decides when it starts whether it can reach
-     * Apple devices, so the link has to be gone by then.
-     */
-    const val AWDL_EVERY_MS = 1_000L
+    /** Minimum interval between outgoing local-battery pushes to BES unless the payload changed. */
+    const val PUSH_EVERY_MS = 20_000L
+    /** Safety-net pull cadence alongside the instant ContentObserver on [BES_URI]. */
+    const val PULL_EVERY_MS = 60_000L
 
-    /**
-     * Quick Share (Samsung's): while it is in front the link gives way at once. Its Apple mode (AirDrop) drops the Wi-Fi
-     * network and takes the radio for AWDL, and with the link holding on it found no Apple device; waiting for AWDL
-     * to come up was waiting for something the link kept from happening.
-     */
-    val QUICK_SHARE = setOf(
-        "com.samsung.android.app.sharelive",
-        // The system's share sheet, which comes first: Quick Share checks for AWDL as it starts, too late to give way then.
-        "com.android.intentresolver",
+    /** High-level state of the Better Ecosystem Services Connected devices link. */
+    enum class State {
+        /** Turned off inside BentoBar by the user. */
+        OFF,
+        /** Better Ecosystem Services is not installed on this device. */
+        BES_MISSING,
+        /** Better Ecosystem Services is installed, but its Connected devices plugin is not. */
+        PLUGIN_MISSING,
+        /** Plugin installed, but Better Ecosystem Services is not paired with another device yet. */
+        NOT_PAIRED,
+        /** Better Ecosystem Services connections are paused from its Device links tile. */
+        PAUSED,
+        /** Ready and listening, waiting for a paired device to report its battery. */
+        WAITING,
+        /** Actively receiving live batteries from one or more paired devices. */
+        CONNECTED,
+    }
+
+    /** One row read from Better Ecosystem Services' `BesDevicesProvider`. */
+    data class RemoteRow(
+        val peerId: String,
+        val peerName: String,
+        val peerVia: String,
+        val isSelf: Boolean,
+        val kind: String,
+        val name: String,
+        val percent: Int,
+        val charging: Boolean,
+        val speed: Int,
+        val earLeft: Int = -1,
+        val earRight: Int = -1,
+        val earLeftCharging: Boolean = false,
+        val earRightCharging: Boolean = false,
+        val casePercent: Int = -1,
+        val caseCharging: Boolean = false,
+        val updatedAt: Long = 0L,
     )
 
-    /** After Quick Share left the front and AWDL went down, the link waits this long: a send can go on in the background. */
-    const val LINGER_MS = 60_000L
-
-    /** While not linked, Device batteries looks this often for the device last linked, to link back to it (`Link.follow`). */
-    const val FOLLOW_MS = 120_000L
-    /** Upper cap for exponential backoff between quiet background rediscovery scans. */
-    const val FOLLOW_MAX_MS = 900_000L
-
-    /** Send cadence while linked: slower during active Bluetooth media playback so Nearby doesn't contend with A2DP/LE Audio. */
-    fun sendEveryMs(btAudioActive: Boolean): Long = if (btAudioActive) AUDIO_EVERY_MS else EVERY_MS
-
-    /** Quiet background BLE discovery is deferred while Bluetooth media audio is actively streaming. */
-    fun canQuietScan(btAudioActive: Boolean): Boolean = !btAudioActive
-
-    /** Exponential backoff between consecutive quiet rediscovery scans (2 min -> 4 min -> 8 min -> 15 min cap). */
-    fun scanBackoffMs(failedScans: Int): Long {
-        val shift = failedScans.coerceIn(0, 4)
-        return (FOLLOW_MS * (1L shl shift)).coerceAtMost(FOLLOW_MAX_MS)
+    /** Resolves the user-facing link state from local toggle + BES provider extras + received rows. */
+    fun resolveState(
+        enabled: Boolean,
+        besInstalled: Boolean,
+        pluginInstalled: Boolean,
+        paired: Boolean,
+        paused: Boolean,
+        hasRemoteDevices: Boolean,
+    ): State = when {
+        !enabled -> State.OFF
+        !besInstalled -> State.BES_MISSING
+        !pluginInstalled -> State.PLUGIN_MISSING
+        !paired -> State.NOT_PAIRED
+        paused -> State.PAUSED
+        hasRemoteDevices -> State.CONNECTED
+        else -> State.WAITING
     }
 
-    /** What a side sends as it unlinks, so that the other stops sending until it is asked again (`Link.unlink`). */
-    const val BYE = "bentobar-link bye"
+    /** Which Better Ecosystem Services screen to open when the user taps the link action. */
+    fun besPageFor(state: State): String = when (state) {
+        State.PLUGIN_MISSING -> BES_PAGE_HOME
+        State.NOT_PAIRED -> BES_PAGE_PAIRING
+        else -> BES_PAGE_CONNECTED_DEVICES
+    }
 
-    /** The other side closing the link again within this of the last time backs off from [RELISTEN_WAIT_MS]. */
-    const val RELISTEN_GAP_MS = 10_000L
-    const val RELISTEN_WAIT_MS = 15_000L
-    const val RELISTEN_MAX_WAIT_MS = 300_000L
-    /** Consecutive closes without hearing from the peer before passive relistening stops. */
-    const val RELISTEN_MAX_ATTEMPTS = 4
+    /** Maps a BentoBar [Kind] (+ earbud hint) to BES's wire kind string. */
+    fun wireKindOf(kind: Kind, ears: Ears?, name: String): String = when (kind) {
+        Kind.PHONE -> "phone"
+        Kind.TABLET -> "tablet"
+        Kind.WATCH -> "watch"
+        Kind.HEADPHONES -> if (ears != null || looksLikeBuds(name)) "earbuds" else "headphones"
+        Kind.MOUSE -> "mouse"
+        Kind.KEYBOARD -> "keyboard"
+        Kind.STYLUS -> "stylus"
+        Kind.GAMEPAD -> "controller"
+    }
 
-    /**
-     * How long to wait before passively re-listening after a channel closes, or null to stop retrying.
-     * [consecutiveCloses] is 1-based; resets once a message is heard from the peer.
-     */
-    fun relistenDelayMs(consecutiveCloses: Int, sinceLastMs: Long): Long? {
-        if (consecutiveCloses <= 0) return 0L
-        if (consecutiveCloses > RELISTEN_MAX_ATTEMPTS) return null
-        if (consecutiveCloses == 1 && sinceLastMs >= RELISTEN_GAP_MS) return 0L
-        val shift = (consecutiveCloses - 1).coerceAtMost(4)
-        return (RELISTEN_WAIT_MS * (1L shl shift)).coerceAtMost(RELISTEN_MAX_WAIT_MS)
+    /** Maps a BES wire kind string back to BentoBar's [Kind]. */
+    fun kindFromWire(wire: String): Kind = when (wire.lowercase()) {
+        "phone" -> Kind.PHONE
+        "tablet", "pc" -> Kind.TABLET
+        "watch" -> Kind.WATCH
+        "earbuds", "headphones" -> Kind.HEADPHONES
+        "mouse" -> Kind.MOUSE
+        "keyboard" -> Kind.KEYBOARD
+        "stylus" -> Kind.STYLUS
+        "controller", "gamepad" -> Kind.GAMEPAD
+        else -> Kind.HEADPHONES
+    }
+
+    private fun looksLikeBuds(name: String): Boolean {
+        val lower = name.lowercase()
+        return "buds" in lower || "airpods" in lower || "earbud" in lower || "pods" in lower || "ear (" in lower
+    }
+
+    /** Reconstructs which earbuds are reporting from BES's left/right percentages (-1 = absent). */
+    fun earsFromPair(left: Int, right: Int): Ears? {
+        val l = left in 0..100
+        val r = right in 0..100
+        return when {
+            l && r -> Ears.BOTH
+            l -> Ears.LEFT
+            r -> Ears.RIGHT
+            else -> null
+        }
+    }
+
+    /** Reconstructs which earbuds are charging from BES's left/right flags. */
+    fun chargingEarsFromPair(left: Boolean, right: Boolean): Ears? = when {
+        left && right -> Ears.BOTH
+        left -> Ears.LEFT
+        right -> Ears.RIGHT
+        else -> null
+    }
+
+    /** Maps BES's numeric charging speed (0 = normal, 1 = fast, 2 = super fast) to [ChargeSpeed]. */
+    fun chargeSpeedFromWire(speed: Int, charging: Boolean): ChargeSpeed? {
+        if (!charging) return null
+        return when {
+            speed >= 2 -> ChargeSpeed.SUPER
+            speed == 1 -> ChargeSpeed.FAST
+            else -> ChargeSpeed.NORMAL
+        }
+    }
+
+    /** Maps BentoBar's [ChargeSpeed] to BES's numeric wire speed (0..2). */
+    fun wireSpeedOf(speed: ChargeSpeed?): Int = when (speed) {
+        ChargeSpeed.SUPER, ChargeSpeed.SUPER_2 -> 2
+        ChargeSpeed.FAST -> 1
+        ChargeSpeed.NORMAL, null -> 0
     }
 
     /**
-     * A link that heard nothing for [STALE_MS] (three of the other side's messages) since it came up or since its last
-     * message: the other side went away without a word and is looked for again.
+     * Encodes this device's own battery and locally discovered peripherals (excluding any `link:`
+     * remote entries) into the JSON payload expected by `BesDevicesProvider.METHOD_PUSH`.
      */
-    fun quiet(now: Long, linkedAt: Long, heardAt: Long): Boolean = now - maxOf(linkedAt, heardAt) > STALE_MS
+    fun encodePushPayload(
+        self: Device?,
+        own: List<Device>,
+        cases: Map<String, Pair<Int, Boolean>> = emptyMap(),
+    ): String {
+        val localPeripherals = own.filter { !it.descriptor.startsWith(PREFIX) && it.percent != null }
+        val payload = buildJsonObject {
+            put("v", 1)
+            if (self != null && self.percent != null) {
+                put("self", encodeEntry(self, isSelf = true, caseInfo = null))
+            }
+            put("peripherals", buildJsonArray {
+                for (d in localPeripherals) {
+                    val caseInfo = cases.entries.firstOrNull { it.key.equals(d.name, ignoreCase = true) }?.value
+                    add(encodeEntry(d, isSelf = false, caseInfo = caseInfo))
+                }
+            })
+        }
+        return payload.toString()
+    }
 
-    /** Whether the link gives way now: AWDL is up, or Quick Share is in front (null: no Usage access to tell). */
-    fun givesWay(awdl: Boolean, quickShare: Boolean?): Boolean = awdl || quickShare == true
-
-    /** Whether a link that gave way opens again: nothing needs the radio, and has not for [LINGER_MS]. */
-    fun relinks(busy: Boolean, sinceBusyMs: Long): Boolean = !busy && sinceBusyMs >= LINGER_MS
-
-    /** A name as one field: no tabs or line breaks, and not too long. */
-    private fun field(name: String) = name.replace(Regex("[\\t\\r\\n]+"), " ").trim().take(NAME_MAX)
-    private const val NAME_MAX = 60
-
-    private fun line(tag: String, b: Battery) =
-        listOf(tag, b.kind.name, (b.level ?: -1).toString(), charging(b), b.ears?.name ?: "-", field(b.name)).joinToString("\t")
-
-    private fun charging(b: Battery) = if (!b.charging) "0" else ((b.speed?.ordinal ?: 0) + 1).toString()
-
-    fun encode(status: Status): String =
-        (listOf(HEADER, line("self", status.self)) + status.devices.map { line("dev", it) }).joinToString("\n")
-
-    fun decode(text: String): Status? {
-        val lines = text.lineSequence().map { it.trimEnd('\r') }.toList()
-        if (lines.firstOrNull() != HEADER) return null
-        var self: Battery? = null
-        val devices = ArrayList<Battery>()
-        for (l in lines.drop(1)) {
-            val f = l.split('\t')
-            if (f.size < 6) continue
-            val kind = runCatching { Kind.valueOf(f[1]) }.getOrNull() ?: continue
-            val level = f[2].toIntOrNull()?.takeIf { it in -1..100 } ?: continue
-            val ears = if (f[4] == "-") null else runCatching { Ears.valueOf(f[4]) }.getOrNull()
-            val charge = f[3].toIntOrNull() ?: 0
-            // Only a side's own device says how fast it charges: a watch on its cradle has no speed to tell.
-            val speed = if (charge >= 1 && f[0] == "self") ChargeSpeed.entries[(charge - 1).coerceAtMost(ChargeSpeed.entries.size - 1)] else null
-            val b = Battery(kind, field(f.drop(5).joinToString(" ")), level.takeIf { it >= 0 }, charge >= 1, ears, speed)
-            when (f[0]) {
-                "self" -> if (self == null) self = b
-                "dev" -> devices += b
+    private fun encodeEntry(d: Device, isSelf: Boolean, caseInfo: Pair<Int, Boolean>?): JsonObject {
+        val pct = (d.percent ?: 0).coerceIn(0, 100)
+        return buildJsonObject {
+            put("kind", wireKindOf(d.kind, d.ears, d.name))
+            put("name", cleanName(d.name))
+            put("pct", pct)
+            if (d.charging) put("chg", true)
+            if (isSelf && d.charging) {
+                val spd = wireSpeedOf(d.speed)
+                if (spd > 0) put("spd", spd)
+            }
+            d.ears?.let { ears ->
+                val l = if (ears == Ears.LEFT || ears == Ears.BOTH) pct else -1
+                val r = if (ears == Ears.RIGHT || ears == Ears.BOTH) pct else -1
+                put("ears", JsonArray(listOf(JsonPrimitive(l), JsonPrimitive(r))))
+            }
+            d.chargingEars?.let { ce ->
+                val lc = ce == Ears.LEFT || ce == Ears.BOTH
+                val rc = ce == Ears.RIGHT || ce == Ears.BOTH
+                if (lc || rc) put("cears", JsonArray(listOf(JsonPrimitive(lc), JsonPrimitive(rc))))
+            }
+            caseInfo?.let { (cp, cc) ->
+                if (cp in 0..100) {
+                    put("casePct", cp)
+                    if (cc) put("caseChg", true)
+                }
             }
         }
-        return self?.let { Status(it, devices) }
     }
-
-    /** What this side sends of its own devices: those it found itself, never those another side told it of. */
-    fun outgoing(devices: List<Device>): List<Battery> = devices.filter { !it.descriptor.startsWith(PREFIX) }
-        .map { Battery(it.kind, it.name, it.percent, it.charging, it.ears, it.speed) }
 
     /**
-     * The other side's devices as rows of Device batteries: its own device first, then those it shows that this side
-     * doesn't show itself (a watch both see is listed once, as this side reads it).
+     * Converts remote rows from Better Ecosystem Services into BentoBar [Device] entries,
+     * keeping every remote device's own battery and deduplicating shared peripherals against [own]
+     * (and across multiple remote peers) so local readings always win.
      */
-    fun incoming(status: Status, own: List<Device>): List<Device> {
+    fun incoming(rows: List<RemoteRow>, own: List<Device>): List<Device> {
         fun same(a: String, b: String) = a.isNotBlank() && b.isNotBlank() &&
             (a.startsWith(b, ignoreCase = true) || b.startsWith(a, ignoreCase = true))
-        val theirs = status.devices.filter { d -> own.none { same(it.name, d.name) } }
-        return (listOf(status.self) + theirs).mapIndexed { i, b ->
-            Device("$PREFIX$i", b.name, b.kind, b.level, b.charging, b.ears, b.speed)
+
+        val out = ArrayList<Device>(rows.size)
+        val seenPeripheralNames = ArrayList<String>()
+        var idx = 0
+        for (r in rows) {
+            if (r.percent !in 0..100) continue
+            val name = cleanName(r.name.ifBlank { r.peerName })
+            if (name.isEmpty()) continue
+            if (!r.isSelf) {
+                if (own.any { same(it.name, name) }) continue
+                if (seenPeripheralNames.any { same(it, name) }) continue
+                seenPeripheralNames += name
+            }
+            val kind = kindFromWire(r.kind)
+            val ears = if (kind == Kind.HEADPHONES) {
+                earsFromPair(r.earLeft, r.earRight)
+                    ?: if (r.kind.equals("earbuds", ignoreCase = true) || looksLikeBuds(name)) Ears.BOTH else null
+            } else null
+            val chargingEars = if (kind == Kind.HEADPHONES) chargingEarsFromPair(r.earLeftCharging, r.earRightCharging) else null
+            val speed = if (r.isSelf) chargeSpeedFromWire(r.speed, r.charging) else null
+            val descriptor = "$PREFIX${r.peerId}:${idx++}"
+            out += Device(
+                descriptor = descriptor,
+                name = name,
+                kind = kind,
+                percent = r.percent,
+                charging = r.charging,
+                ears = ears,
+                speed = speed,
+                chargingEars = chargingEars,
+            )
         }
+        return out
     }
 
-    /** The descriptor of every device another side told of. */
-    const val PREFIX = "link:"
+    /** Extracts any earbud charging case levels reported by paired devices (`name -> (level, charging)`). */
+    fun incomingCases(rows: List<RemoteRow>): List<Triple<String, Int, Boolean>> = rows.mapNotNull { r ->
+        if (r.casePercent !in 0..100) return@mapNotNull null
+        val name = cleanName(r.name)
+        if (name.isEmpty()) return@mapNotNull null
+        Triple(name, r.casePercent, r.caseCharging)
+    }
+
+    /** Joins connected peer names cleanly for menus, widgets, and quick settings tile subtitles. */
+    fun peerLabel(peers: List<String>): String? {
+        val clean = peers.map { cleanName(it) }.filter { it.isNotEmpty() }.distinct()
+        return if (clean.isEmpty()) null else clean.joinToString(", ")
+    }
+
+    private fun cleanName(name: String): String = name.replace(Regex("[\\t\\r\\n]+"), " ").trim().take(NAME_MAX)
+    private const val NAME_MAX = 60
 }

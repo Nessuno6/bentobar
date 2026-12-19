@@ -663,6 +663,25 @@ class DevicesRulesTest {
         assertEquals(Sym.WATCH + DevicesRules.CHARGING, DevicesRules.bar(watch, 20, words).glyph)
     }
 
+    @Test fun companionWatchIsSurfacedEvenWithoutClassicBondedMatch() {
+        val raw =
+            "device\tAA:BB:CC:DD:B9:56\t4\t78\t3\t-1\t-1\t-1\t1\t1\t1\tGalaxy Watch Ultra\n" +
+                "device\tAA:BB:CC:DD:AC:FB\t3\t80\t1\t80\t82\t84\t3\t3\t3\tGalaxy Buds4 Pro\n" +
+                "device\t11:22:33:44:55:66\t4\t52\t2\t-1\t-1\t-1\t1\t1\t1\t\n"
+        val already = listOf(DevicesRules.Audio("AA:BB:CC:DD:AC:FB", "Galaxy Buds4 Pro", 80))
+        val extras = DevicesRules.companionExtras(raw, already, bondedNames = mapOf("11:22:33:44:55:66" to "My Watch7"))
+        val devices = DevicesRules.headphones(already + extras)
+        assertEquals(3, devices.size)
+        val ultra = devices.first { it.name == "Galaxy Watch Ultra" }
+        assertEquals(Kind.WATCH, ultra.kind)
+        assertEquals(78, ultra.percent)
+        assertFalse(ultra.charging)
+        val watch7 = devices.first { it.name == "My Watch7" }
+        assertEquals(Kind.WATCH, watch7.kind)
+        assertEquals(52, watch7.percent)
+        assertTrue(watch7.charging)
+    }
+
     @Test fun earbudsAreRecognizedWhenCompanionOmitsTypeOrOverwritesWithGenericRow() {
         // Combined level -1 with valid per-bud levels still produces a companion entry.
         val splitOnly = DevicesRules.companions("device\tAA:BB:CC:DD:AC:FB\t3\t-1\t1\t80\t82\t84\t3\t3\t3")["AA:BB:CC:DD:AC:FB"]!!

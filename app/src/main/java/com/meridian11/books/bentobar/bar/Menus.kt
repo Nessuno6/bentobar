@@ -72,16 +72,19 @@ import com.meridian11.books.bentobar.util.Sym
  */
 @Composable
 fun MenuSurface(width: Dp, maxHeight: Dp, glass: MenuGlassState?, content: @Composable () -> Unit) {
-    // On Samsung's glass, "Popup glass" says light or dark, whatever the theme: dark glass has light text.
-    // Following the status bar: the slider's distance from the middle, on the bar's side (light text on a dark bar).
+    // Following the status bar: a dark status bar (white icons/text) gets dark glass with white text, and a light status
+    // bar gets light glass with dark text, on both Samsung blur and standard cross-window blur.
     val cfg = Store.config.collectAsState().value
     val barDark = BarLook.current.collectAsState().value?.barDark
-    val tone = SemBlur.toneFor(cfg.glassTone, if (cfg.glassFollowsBar) barDark else null)
-    val samsungDark = glass?.samsung == true && com.meridian11.books.bentobar.bar.SemBlur.dark(tone)
-    val samsungLight = glass?.samsung == true && !samsungDark
-    BentoBarTheme(dark = (isSystemInDarkTheme() || samsungDark) && !samsungLight) {
+    val followsBar = cfg.glassFollowsBar && barDark != null
+    val tone = SemBlur.toneFor(cfg.glassTone, if (followsBar) barDark else null)
+    val dark = when {
+        glass?.blur == true && followsBar -> barDark
+        glass?.samsung == true -> com.meridian11.books.bentobar.bar.SemBlur.dark(tone)
+        else -> isSystemInDarkTheme()
+    }
+    BentoBarTheme(dark = dark) {
         val g = glass ?: remember { MenuGlassState().apply { presence = 1f; shadow = 1f; clockMs = Float.POSITIVE_INFINITY; heightDp = Float.MAX_VALUE } }
-        val dark = (isSystemInDarkTheme() || samsungDark) && !samsungLight
         val scheme = MaterialTheme.colorScheme
         // "Tint with system colors" (visual.md §6): the veil, or the solid card, takes half of the palette's secondary
         // container (onSecondary in dark theme): a tint, not a wash, and 0.04 more of it so text stays as readable.
@@ -90,7 +93,11 @@ fun MenuSurface(width: Dp, maxHeight: Dp, glass: MenuGlassState?, content: @Comp
         val look = GlassLook(
             veil = when {
                 g.blur && tint -> lerp(scheme.surfaceContainerLowest, hue, 0.5f).copy(alpha = if (dark) 0.66f else 0.60f)
-                g.samsung -> scheme.surfaceContainerLowest.copy(alpha = com.meridian11.books.bentobar.bar.SemBlur.veilAt(tone))
+                // Keep a readable veil floor on Samsung blur so light text on dark glass and dark text on light glass stay legible over any video or wallpaper.
+                g.samsung -> scheme.surfaceContainerLowest.copy(alpha = maxOf(
+                    com.meridian11.books.bentobar.bar.SemBlur.veilAt(tone),
+                    if (dark) 0.28f else 0.72f,
+                ))
                 g.blur -> scheme.surfaceContainerLowest.copy(alpha = if (dark) 0.62f else 0.56f)
                 tint -> lerp(scheme.surfaceContainerHigh, hue, 0.5f)
                 else -> scheme.surfaceContainerHigh
@@ -117,14 +124,13 @@ fun MenuSurface(width: Dp, maxHeight: Dp, glass: MenuGlassState?, content: @Comp
                     }
                     .menuGlass(g, look),
             ) {
-                // On glass, text and fills are made for what shows through (visual.md §5): grey text halfway to the main
-                // text's colour, the main text in dark theme halfway to white, tracks and tiles see-through tints of it.
+                // On dark glass, text and icons are crisp white to match the white status bar; on light glass, dark ink is kept high contrast.
                 // The solid card keeps the scheme as it is.
                 val inks = if (!g.blur) scheme else scheme.copy(
-                    onSurface = if (dark) lerp(scheme.onSurface, Color.White, 0.5f) else scheme.onSurface,
-                    onSurfaceVariant = lerp(scheme.onSurfaceVariant, if (dark) lerp(scheme.onSurface, Color.White, 0.5f) else scheme.onSurface, 0.5f),
-                    surfaceContainerHigh = scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.08f),
-                    surfaceContainerHighest = scheme.onSurface.copy(alpha = if (dark) 0.14f else 0.12f),
+                    onSurface = if (dark) Color.White else scheme.onSurface,
+                    onSurfaceVariant = if (dark) Color.White.copy(alpha = 0.78f) else lerp(scheme.onSurfaceVariant, scheme.onSurface, 0.5f),
+                    surfaceContainerHigh = (if (dark) Color.White else scheme.onSurface).copy(alpha = if (dark) 0.12f else 0.08f),
+                    surfaceContainerHighest = (if (dark) Color.White else scheme.onSurface).copy(alpha = if (dark) 0.18f else 0.12f),
                 )
                 // Text with no colour of its own takes the glass's (Material's Surface did this; the glass is drawn here).
                 MaterialTheme(colorScheme = inks) {

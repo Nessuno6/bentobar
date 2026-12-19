@@ -92,7 +92,7 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
      * it is the loader's background thread that asks.
      */
     private val readings = Background.refresher<Unit, List<Device>>(type, every = { _, _ -> DevicesRules.EVERY_MS },
-        load = { _, _ -> read().also { DevicesProvider.read(it) } })
+        load = { _, _ -> read().also { DevicesProvider.read(it); Link.onLocalDevicesChanged() } })
     // At most one reading a second, however often Android reports: one that can't be taken now (another is under
     // way, or the last is under a second old) is asked for again on the next tick, never queued behind the other.
     private val watch = DevicesWatch { !readings.loading(Unit) && readings.refresh(Unit, floorMs = DevicesRules.FLOOR_MS) }
@@ -189,30 +189,36 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
     private fun audio(): List<DevicesRules.Audio> {
         if (!headphonesAllowed()) return emptyList()
         val adapter = Env.app.getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
-        if (!adapter.isEnabled) return emptyList()
         val isConnected = BluetoothDevice::class.java.getMethod("isConnected")
         val batteryLevel = BluetoothDevice::class.java.getMethod("getBatteryLevel")
-        return adapter.bondedDevices.orEmpty().mapNotNull { d ->
+        val bonded = if (adapter.isEnabled) adapter.bondedDevices.orEmpty() else emptySet()
+        val bondedNames = HashMap<String, String>()
+        val bondedAudio = bonded.mapNotNull { d ->
             runCatching {
+                val addr = d.address.orEmpty()
+                val name = d.alias ?: d.name.orEmpty()
+                if (addr.isNotEmpty() && name.isNotBlank()) bondedNames[addr.uppercase()] = name
                 val cls = d.bluetoothClass?.deviceClass ?: 0
-                if (DevicesRules.kindOf(cls) == null) null
-                else if (isConnected.invoke(d) != true) null
+                val companion = RootBt.companion(addr)
+                val baseKind = DevicesRules.kindOf(cls)
+                val kind = baseKind ?: if (DevicesRules.looksLikeWatch(name)) DevicesRules.Kind.WATCH else null
+                if (kind == null) null
+                // A Galaxy Watch connected via BLE/Wearable can report classic isConnected=false while Samsung's companion list has it live.
+                else if (isConnected.invoke(d) != true && !(kind == DevicesRules.Kind.WATCH && companion != null)) null
                 else {
-                    val kind = DevicesRules.kindOf(cls)
                     var level = batteryLevel.invoke(d) as? Int ?: -1
-                    // With root, Samsung's companion battery list (watches, Buds): live, and says when one charges. A watch's
+                    // With Shizuku or root, Samsung's companion battery list (watches, Buds): live, and says when one charges. A watch's
                     // level comes from it first (Android has none), then from the Galaxy Wearable plugin's records.
-                    val companion = RootBt.companion(d.address.orEmpty())
-                    val name = d.alias ?: d.name.orEmpty()
                     // The earbuds' case, while Samsung knows its level: kept, to show until the next reading.
                     if (kind == DevicesRules.Kind.HEADPHONES) companion?.case?.let { Cases.saw(name, it, companion.caseCharging) }
                     val hasCase = kind == DevicesRules.Kind.HEADPHONES &&
                         (companion?.case != null || Cases.all().any { it.name.equals(name, ignoreCase = true) })
-                    if (kind == DevicesRules.Kind.WATCH) level = companion?.level ?: level.takeIf { it in 0..100 } ?: RootBt.watchLevel(d.address.orEmpty()) ?: -1
+                    if (kind == DevicesRules.Kind.WATCH) level = companion?.level ?: level.takeIf { it in 0..100 } ?: RootBt.watchLevel(addr) ?: -1
                     else if (kind == DevicesRules.Kind.HEADPHONES && level !in 0..100) level = companion?.level ?: level
-                    DevicesRules.Audio(d.address.orEmpty(), name, level,
-                        main = d.type != BluetoothDevice.DEVICE_TYPE_LE, deviceClass = cls,
-                        side = if (kind == DevicesRules.Kind.HEADPHONES) RootBt.side(d.address.orEmpty()) ?: companion?.ears else null,
+                    DevicesRules.Audio(addr, name, level,
+                        main = d.type != BluetoothDevice.DEVICE_TYPE_LE,
+                        deviceClass = if (baseKind != null) cls else DevicesRules.WEARABLE,
+                        side = if (kind == DevicesRules.Kind.HEADPHONES) RootBt.side(addr) ?: companion?.ears else null,
                         earbud = kind == DevicesRules.Kind.HEADPHONES && runCatching { leAudio?.connectedDevices?.contains(d) == true }.getOrDefault(false),
                         inUse = if (kind == DevicesRules.Kind.HEADPHONES) leAudio?.let { p ->
                             runCatching { p.getConnectionState(d) == android.bluetooth.BluetoothProfile.STATE_CONNECTED }.getOrNull()
@@ -224,6 +230,15 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                 }
             }.getOrNull()
         }
+        // Surface any Galaxy Watch or companion accessory reported directly by Samsung's companion battery list
+        // even when not matched in classic bondedDevices (e.g. BLE-only, different address, or Wi-Fi connected watch).
+        val extras = DevicesRules.companionExtras(RootBt.companionsRaw(), bondedAudio, bondedNames)
+        for (e in extras) {
+            if (DevicesRules.kindOf(e.deviceClass) == DevicesRules.Kind.HEADPHONES) {
+                RootBt.companion(e.address)?.let { c -> c.case?.let { Cases.saw(e.name, it, c.caseCharging) } }
+            }
+        }
+        return bondedAudio + extras
     }
 
     /** LE Audio, for the ear each earbud is for; asked for while an item is live, and let go when it is idle. */
@@ -327,26 +342,43 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
                 host.close(); MainActivity.requestPermission(Env.app, Manifest.permission.BLUETOOTH_CONNECT)
             }
             MenuEntry(Sym.BLUETOOTH, stringResource(R.string.devices_bluetooth_settings)) { host.close(); Env.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
-            // The link to the user's other device: its batteries here, and this one's there.
-            val peer = Link.lastName()
-            when {
-                Link.linked && peer != null -> {
-                    MenuNote(stringResource(R.string.link_linked, peer))
+            // The link to the user's other devices through Better Ecosystem Services' Connected devices plugin.
+            val peer = Link.peer
+            when (Link.state) {
+                DeviceLinkRules.State.CONNECTED -> {
+                    if (peer != null) MenuNote(stringResource(R.string.link_connected, peer))
+                    MenuEntry(Sym.REFRESH, stringResource(R.string.link_refresh)) { Link.refreshNow() }
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_open_bes)) { host.close(); Link.openBes(Env.app) }
                     MenuEntry(Sym.LINK, stringResource(R.string.link_unlink)) { Link.unlink() }
                 }
-                Link.paused && peer != null -> {
-                    MenuNote(stringResource(R.string.link_paused, peer))
+                DeviceLinkRules.State.WAITING -> {
+                    MenuNote(stringResource(R.string.link_waiting))
+                    MenuEntry(Sym.REFRESH, stringResource(R.string.link_refresh)) { Link.refreshNow() }
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_open_bes)) { host.close(); Link.openBes(Env.app) }
                     MenuEntry(Sym.LINK, stringResource(R.string.link_unlink)) { Link.unlink() }
                 }
-                (Link.connecting || Link.waiting) && peer != null -> {
-                    MenuNote(stringResource(R.string.link_waiting, peer))
-                    MenuEntry(Sym.LINK, stringResource(R.string.link_unlink)) { Link.unlink() }
+                DeviceLinkRules.State.PAUSED -> {
+                    MenuNote(stringResource(R.string.link_paused))
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_open_bes)) { host.close(); Link.openBes(Env.app) }
                 }
-                // Tries autolink first when a peer is known (avoids GMS picker wakeup-listener bugs), falling back to the picker.
-                else -> MenuEntry(Sym.LINK, stringResource(R.string.link_open)) {
-                    host.close()
-                    Link.autolink(quiet = false) {
-                        Env.launch(Intent(Env.app, com.meridian11.books.bentobar.ui.LinkActivity::class.java))
+                DeviceLinkRules.State.NOT_PAIRED -> {
+                    MenuNote(stringResource(R.string.link_not_paired))
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_open_bes)) { host.close(); Link.openBes(Env.app) }
+                }
+                DeviceLinkRules.State.PLUGIN_MISSING -> {
+                    MenuNote(stringResource(R.string.link_plugin_missing))
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_open_bes)) { host.close(); Link.openBes(Env.app) }
+                }
+                DeviceLinkRules.State.BES_MISSING -> {
+                    MenuNote(stringResource(R.string.link_bes_missing))
+                    MenuEntry(Sym.OPEN_IN_NEW, stringResource(R.string.link_get_bes)) { host.close(); Link.openBes(Env.app) }
+                }
+                DeviceLinkRules.State.OFF -> {
+                    MenuEntry(Sym.LINK, stringResource(R.string.link_open)) {
+                        if (!Link.enable()) {
+                            host.close()
+                            Link.openBes(Env.app)
+                        }
                     }
                 }
             }

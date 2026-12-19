@@ -87,39 +87,48 @@ class TimerTile : TileService() {
 }
 
 /**
- * Device batteries' link to your other device ([com.meridian11.books.bentobar.items.Link]), on either side: on while
- * linked, a tap unlinks; off, a tap opens Google's device picker, to link any of your devices. (Device batteries' menu is
- * the one tap that links again to the last device.)
+ * Device batteries' link to your other devices ([com.meridian11.books.bentobar.items.Link]) via
+ * Better Ecosystem Services' Connected devices plugin: on while active, a tap disconnects; off, a
+ * tap reconnects or opens Better Ecosystem Services when setup is needed.
  */
 class LinkTile : TileService() {
-    override fun onStartListening() { Env.init(this); refresh() }
+    override fun onStartListening() {
+        Env.init(this)
+        com.meridian11.books.bentobar.items.Link.follow(android.os.SystemClock.elapsedRealtime())
+        refresh()
+    }
 
     override fun onClick() {
         Env.init(this)
         val link = com.meridian11.books.bentobar.items.Link
-        when {
-            link.linked || link.connecting || link.waiting || link.paused -> link.unlink()
-            else -> link.autolink(quiet = false) {
-                runCatching {
-                    startActivityAndCollapse(PendingIntent.getActivity(this, 0,
-                        Intent(this, com.meridian11.books.bentobar.ui.LinkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        PendingIntent.FLAG_IMMUTABLE))
-                }
+        when (link.state) {
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.CONNECTED,
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.WAITING -> link.unlink()
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.OFF -> {
+                if (!link.enable()) openBes()
             }
+            else -> openBes()
         }
         refresh()
+    }
+
+    private fun openBes() {
+        runCatching {
+            val intent = com.meridian11.books.bentobar.items.Link.besIntent(this)
+            startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        }
     }
 
     private fun refresh() {
         val t = qsTile ?: return
         val link = com.meridian11.books.bentobar.items.Link
-        t.state = if (link.linked || link.connecting || link.waiting) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        t.subtitle = when {
-            link.linked -> link.peer ?: ""
-            link.connecting -> getString(R.string.link_tile_connecting)
-            link.waiting -> getString(R.string.link_tile_waiting)
-            link.paused -> getString(R.string.link_tile_paused)
-            else -> getString(R.string.link_tile_off)
+        t.state = if (link.linked || link.waiting) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        t.subtitle = when (link.state) {
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.CONNECTED -> link.peer ?: ""
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.WAITING -> getString(R.string.link_tile_waiting)
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.PAUSED -> getString(R.string.link_tile_paused)
+            com.meridian11.books.bentobar.items.DeviceLinkRules.State.OFF -> getString(R.string.link_tile_off)
+            else -> getString(R.string.link_tile_setup)
         }
         t.updateTile()
     }

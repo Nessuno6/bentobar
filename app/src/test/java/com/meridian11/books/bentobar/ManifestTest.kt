@@ -26,8 +26,12 @@ class ManifestTest {
         // Package visibility, not a permission: the apps in the launcher (folders, app shortcuts) and, by name, the
         // Googlebook's Feedback app (the Shortcut item's Report a bug) plus Shizuku manager. Nothing else is looked for.
         val queries = manifest.all("queries").single()
-        assertEquals(listOf(com.meridian11.books.bentobar.items.ShortcutRules.FEEDBACK_PACKAGE, com.meridian11.books.bentobar.items.Priv.SHIZUKU_PACKAGE),
-            queries.all("package").map { it.attr("name") })
+        assertEquals(listOf(
+            com.meridian11.books.bentobar.items.ShortcutRules.FEEDBACK_PACKAGE,
+            com.meridian11.books.bentobar.items.Priv.SHIZUKU_PACKAGE,
+            com.meridian11.books.bentobar.items.DeviceLinkRules.BES_PACKAGE,
+            com.meridian11.books.bentobar.items.DeviceLinkRules.BES_PLUGIN_PACKAGE,
+        ), queries.all("package").map { it.attr("name") })
         assertEquals(listOf("android.intent.action.MAIN"), queries.all("intent").flatMap { it.all("action") }.map { it.attr("name") })
         assertEquals(listOf("android.intent.category.LAUNCHER"), queries.all("intent").flatMap { it.all("category") }.map { it.attr("name") })
     }
@@ -43,7 +47,6 @@ class ManifestTest {
             "android.permission.POST_PROMOTED_NOTIFICATIONS",
             "android.permission.READ_CALENDAR",
             "android.permission.BLUETOOTH_CONNECT",
-            "android.permission.BLUETOOTH_SCAN",
             "android.permission.ACCESS_COARSE_LOCATION",
             "android.permission.SCHEDULE_EXACT_ALARM",
             "android.permission.QUERY_ADVANCED_PROTECTION_MODE",
@@ -150,7 +153,7 @@ class ManifestTest {
         // providers and widget configuration.
         val exported = (application.all("activity") + application.all("service") + application.all("receiver") + application.all("provider"))
             .filter { it.attr("exported") == "true" }.map { it.attr("name") }.toSet()
-        assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".ui.LinkActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
+        assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
             ".items.MediaAccess", ".items.NoticeAccess", ".items.DevicesProvider", ".items.ItemsProvider", ".widget.WidgetSettingsActivity",
             "rikka.shizuku.ShizukuProvider"), exported)
         val shizukuProvider = application.all("provider").single { it.attr("name") == "rikka.shizuku.ShizukuProvider" }
@@ -202,7 +205,7 @@ class ManifestTest {
             .map { it.attr("name").removePrefix(prefix) }.toSet()
         // Debug builds add the adb test hooks from src/debug, guarded by the shell's DUMP permission; a release has none.
         val hooks = if (type == "debug") setOf(".util.DebugReceiver", ".util.BarFlipActivity") else emptySet()
-        assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".ui.LinkActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
+        assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
             ".items.MediaAccess", ".items.NoticeAccess", ".items.DevicesProvider", ".items.ItemsProvider", ".widget.WidgetSettingsActivity",
             "rikka.shizuku.ShizukuProvider", "androidx.profileinstaller.ProfileInstallReceiver") + hooks, exported)
         // The one a library adds: AndroidX's profile installer, which only the shell (it holds DUMP) can start.

@@ -141,31 +141,43 @@ object RootBt {
     @Synchronized fun forgetSides() { sidesAt = NEVER; companionsAt = NEVER; watchesAt = NEVER }
 
     private var companionsAt = NEVER
+    private var companionsRawCache: String = ""
     private var companions: Map<String, DevicesRules.Companion> = emptyMap()
     /** The companion list is read this often at most: it is live, and a read starts a process if not using Shizuku. */
     private const val COMPANIONS_MS = 30_000L
     private const val NEVER = Long.MIN_VALUE
 
-    /**
-     * Samsung's companion-device battery list (what its battery widget shows), read via Shizuku or `su` + [RootTool]:
-     * only the system or shell may ask Android for it. The record of [address], if any.
-     */
-    @Synchronized fun companion(address: String): DevicesRules.Companion? {
+    @Synchronized private fun refreshCompanions() {
         val now = SystemClock.elapsedRealtime()
         val ep = Priv.epoch
         val due = companionsEpoch != ep || companionsAt == NEVER || now - companionsAt > COMPANIONS_MS
         if (companionsRefusedEpoch != ep && due) {
             companionsEpoch = ep
             companionsAt = now
-            val res = Priv.companions()
-            if (res == null) {
+            val raw = Priv.companionsRaw()
+            if (raw == null) {
                 if (Priv.epoch == ep) companionsRefusedEpoch = ep
             } else {
-                companions = res
+                companionsRawCache = raw
+                companions = DevicesRules.companions(raw)
                 companionsRefusedEpoch = -1
             }
         }
+    }
+
+    /**
+     * Samsung's companion-device battery list (what its battery widget shows), read via Shizuku or `su` + [RootTool]:
+     * only the system or shell may ask Android for it. The record of [address], if any.
+     */
+    @Synchronized fun companion(address: String): DevicesRules.Companion? {
+        refreshCompanions()
         return companions[address.uppercase()]
+    }
+
+    /** Raw lines from the latest companion-device battery read, for surfacing watches/devices not matched via classic BT. */
+    @Synchronized fun companionsRaw(): String {
+        refreshCompanions()
+        return companionsRawCache
     }
 
     @Synchronized fun side(address: String): DevicesRules.Ears? {
@@ -218,7 +230,7 @@ object RootBt {
      * Requires UID 0 (`su --mount-master` or Shizuku started with root).
      */
     private fun readWatches(): Map<String, Pair<Int, Long>>? {
-        val cmd = "for d in /data/data/com.samsung.wearable.watch*plugin/databases; do [ -f \$d/battery_db ] || continue; " +
+        val cmd = "for d in /data/data/com.samsung.wearable.*plugin/databases /data/data/com.samsung.android.*plugin/databases; do [ -f \$d/battery_db ] || continue; " +
             "echo DB; base64 -w 0 \$d/battery_db; echo; echo WAL; [ -f \$d/battery_db-wal ] && base64 -w 0 \$d/battery_db-wal; echo; done; true"
         val out = Priv.read(cmd, timeoutMs = 8_000, rootOnly = true, mountMaster = true) { it } ?: return null
         val all = HashMap<String, Pair<Int, Long>>()

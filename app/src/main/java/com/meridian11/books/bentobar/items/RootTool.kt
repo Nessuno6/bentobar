@@ -47,9 +47,11 @@ object RootTool {
             for (r in infos) {
                 if (r == null) continue
                 fun get(name: String): Any? = runCatching { r.javaClass.getMethod(name).invoke(r) }.getOrNull()
+                val deviceName = get("getDeviceName")?.toString()?.replace(Regex("[\\t\\r\\n]+"), " ")?.trim().orEmpty()
                 append(listOf("device", get("getAddress"), get("getDeviceType"), get("getBatteryLevel"), get("getBatteryStatus"),
                     get("getExtraBatteryLevelLeft"), get("getExtraBatteryLevelRight"), get("getExtraBatteryLevelCradle"),
-                    get("getExtraBatteryStatusLeft"), get("getExtraBatteryStatusRight"), get("getExtraBatteryStatusCradle")).joinToString("\t"))
+                    get("getExtraBatteryStatusLeft"), get("getExtraBatteryStatusRight"), get("getExtraBatteryStatusCradle"),
+                    deviceName).joinToString("\t"))
                 append('\n')
             }
         }
