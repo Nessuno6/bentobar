@@ -318,9 +318,9 @@ internal fun BarList(cfg: BarConfig, states: Map<String, ItemState>, selected: S
     val noted = Undo.noted(kept, over)
     val setup by Setup.state.collectAsState()
     val overflow by BarOverflow.ids.collectAsState()
-    val narrow = LocalWindowLayout.current.kind == WindowClass.NARROW
+    val oneColumn = LocalWindowLayout.current.singleColumn
     val several = lanes.several
-    val abreast = several && !narrow
+    val abreast = several && !oneColumn
     val mirrored = barMirrored(LocalLayoutDirection.current)
     // The Store has caught up with the drop: the row is where it landed.
     LaunchedEffect(cfg) { reorder.arrived() }
@@ -379,7 +379,7 @@ internal fun BarList(cfg: BarConfig, states: Map<String, ItemState>, selected: S
                                         else stringResource(R.string.areas_remove_empty, name).takeIf { e.area in edit.opened }
                                     Head(name, stringResource(whereRes(e.area, mirrored)),
                                         slot.onGloballyPositioned { reorder.headings[Zone(e.area, Part.UPPER)] = it }, rule = !abreast && !e.first,
-                                        plus = !abreast || remove != null,
+                                        plus = !abreast || remove != null, wrap = abreast,
                                         actions = listOfNotNull(remove?.let { CustomAccessibilityAction(it) { edit.removeArea(e.area); true } })) {
                                         if (e.area == order.last() && lanes.on.size < BAR_ORDER.size) AddArea(lanes.on, edit)
                                         if (!abreast) BentoIconButton(Sym.ADD, stringResource(R.string.areas_add_item, name),
@@ -397,7 +397,7 @@ internal fun BarList(cfg: BarConfig, states: Map<String, ItemState>, selected: S
                                         added -> Mark.ADDED
                                         moved -> Mark.MOVED
                                         else -> null
-                                    }, setup.calendar, edit, reorder, lanes.on, stacked = narrow || abreast, slot)
+                                    }, setup.calendar, edit, reorder, lanes.on, stacked = oneColumn || abreast, slot)
                                 }
                                 is Entry.Removed -> SlipRow(e.slip, edit, slot)
                                 Entry.Empty -> Text(stringResource(R.string.bar_empty), slot.padding(horizontal = Space.xl, vertical = Space.s),
@@ -515,7 +515,7 @@ internal fun whereRes(area: Position, mirrored: Boolean): Int = when (area) {
  */
 @Composable
 private fun Head(name: String, where: String, modifier: Modifier, rule: Boolean = false, plus: Boolean = false,
-                 actions: List<CustomAccessibilityAction> = emptyList(), trailing: @Composable RowScope.() -> Unit) {
+                 wrap: Boolean = false, actions: List<CustomAccessibilityAction> = emptyList(), trailing: @Composable RowScope.() -> Unit) {
     val c = Bento.colors
     // The dot stands between the two: from right to left the name is on the right, so the dot ends the words beside it.
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -523,10 +523,10 @@ private fun Head(name: String, where: String, modifier: Modifier, rule: Boolean 
         if (rule) Box(Modifier.fillMaxWidth().padding(Space.s).height(1.dp).background(c.line))
         Row(Modifier.fillMaxWidth().heightIn(min = if (plus) Target.control else 36.dp).padding(start = Space.xl, end = if (plus) Space.s else 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).semantics(mergeDescendants = true) { heading(); if (actions.isNotEmpty()) customActions = actions },
+            Row(Modifier.weight(1f).padding(vertical = if (wrap) 4.dp else 0.dp).semantics(mergeDescendants = true) { heading(); if (actions.isNotEmpty()) customActions = actions },
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(name, style = Bento.type.strong, color = c.ink, maxLines = lines())
-                Text(if (rtl) "$where · " else " · $where", style = Bento.type.help, color = c.ink2, maxLines = lines(), overflow = TextOverflow.Ellipsis)
+                Text(if (rtl) "$where · " else " · $where", style = Bento.type.help, color = c.ink2, maxLines = lines(if (wrap) 2 else 1), overflow = TextOverflow.Ellipsis)
             }
             trailing()
         }
@@ -821,9 +821,9 @@ private fun RowBody(item: ItemConfig, state: ItemState?, overflow: Boolean, behi
         val name = itemName(res, item)
         // In a lane the words about fitting are long for the column: they take a second line, never an ellipsis.
         val two = behind != null && !needs
-        if (stacked) Column(Modifier.weight(1f).padding(vertical = if (two) 6.dp else 0.dp)) {
-            Text(name, style = Bento.type.label, color = c.ink, maxLines = lines(), overflow = TextOverflow.Ellipsis)
-            if (detail.isNotEmpty()) Detail(detail, warn, few = if (two) 2 else 1, left = behind != null)
+        if (stacked) Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(name, style = Bento.type.label, color = c.ink, maxLines = lines(2), overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Detail(detail, warn, few = 2, left = behind != null)
         } else {
             Text(name, Modifier.width(188.dp.ofText()), style = Bento.type.label, color = c.ink, maxLines = lines(), overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.width(10.dp))
@@ -874,7 +874,7 @@ internal fun DragCopy(reorder: Reorder, cfg: BarConfig, states: Map<String, Item
     val item = remember(carried, cfg, drop) { cfg.carriedAs(carried, drop) } ?: return
     val state = states[item.id] ?: remember(item) { Ticker.placeholder(item) }
     val setup by Setup.state.collectAsState()
-    val narrow = LocalWindowLayout.current.kind == WindowClass.NARROW
+    val oneColumn = LocalWindowLayout.current.singleColumn
     val look = reorder.look
     val chip by animateFloatAsState(if (reorder.inPreview && look != null) 1f else 0f, Motion.spec(tween(Motion.LIFT)), label = "chip")
     var up by remember(carried) { mutableStateOf(false) }
@@ -882,7 +882,7 @@ internal fun DragCopy(reorder: Reorder, cfg: BarConfig, states: Map<String, Item
     val raised by animateFloatAsState(if (up) 1f else 0f, Motion.spec(tween(Motion.LIFT)), label = "raised")
     val ground = if (reorder.ground == Color.Unspecified) c.raised else reorder.ground
     Layout({
-        RowBody(item, state, false, null, setup.calendar, cfg, Modifier, stacked = narrow || several || reorder.touch,
+        RowBody(item, state, false, null, setup.calendar, cfg, Modifier, stacked = oneColumn || several || reorder.touch,
             // A finger hides the handle it holds: a ring around it says where the row is held.
             grip = { Grip(c.accent, if (reorder.touch) Modifier.drawBehind {
                 drawCircle(c.accent, 16.dp.toPx(), alpha = 0.2f)

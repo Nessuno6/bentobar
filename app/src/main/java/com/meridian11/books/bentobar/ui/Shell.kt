@@ -107,6 +107,7 @@ data class WindowLayout(
     val kind: WindowClass,
     val panelDp: Int,
     val compactHeight: Boolean = false,
+    val singleColumn: Boolean = kind == WindowClass.NARROW,
 ) {
     /** One UI 9 horizontal page margin: 10dp on compact phones, 20dp on medium, 24dp on wide. */
     val marginDp: Int get() = when (kind) {
@@ -135,10 +136,10 @@ fun windowLayout(widthDp: Int, fontScale: Float = 1f, heightDp: Int = 800): Wind
     val width = (widthDp / scale).toInt()
     val short = heightDp < 480
     return when {
-        width >= 1500 -> WindowLayout(WindowClass.WIDE, (420 * scale).toInt(), short)
-        width >= 1100 -> WindowLayout(WindowClass.WIDE, (348 * scale).toInt(), short)
-        width >= 600 -> WindowLayout(WindowClass.MID, 0, short)
-        else -> WindowLayout(WindowClass.NARROW, 0, short)
+        width >= 1500 -> WindowLayout(WindowClass.WIDE, (420 * scale).toInt(), short, singleColumn = false)
+        width >= 1100 -> WindowLayout(WindowClass.WIDE, (348 * scale).toInt(), short, singleColumn = false)
+        width >= 600 -> WindowLayout(WindowClass.MID, 0, short, singleColumn = width < 760)
+        else -> WindowLayout(WindowClass.NARROW, 0, short, singleColumn = true)
     }
 }
 
@@ -706,6 +707,6 @@ internal fun Mark(description: String?, side: Dp = 24.dp) {
 
 private val COMPACT_TOP_HEIGHT = 64.dp
 private val RAIL_WIDTH = 76.dp
-private val DRAWER_WIDTH = 228.dp
+private val DRAWER_WIDTH = 176.dp
 private val MARK_BOX = Color(0xFF133F43)
 private val MARK_RICE = Color(0xFFF2FAF7)

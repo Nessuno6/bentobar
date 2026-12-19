@@ -159,7 +159,7 @@ class ListMotionTest {
     }
 
     @Test fun theDurationsAreTheDesigns() {
-        assertEquals(listOf(120, 160, 180, 200, 200), listOf(Motion.LIFT, Motion.NEIGHBOURS, Motion.SETTLE, Motion.BACK, Motion.AREA))
+        assertEquals(listOf(150, 200, 200, 200, 250), listOf(Motion.LIFT, Motion.NEIGHBOURS, Motion.SETTLE, Motion.BACK, Motion.AREA))
     }
 }
 

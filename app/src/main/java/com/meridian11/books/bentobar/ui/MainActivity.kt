@@ -19,15 +19,10 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Text
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -325,21 +320,13 @@ class MainActivity : ComponentActivity() {
             val narrow = LocalWindowLayout.current.kind == WindowClass.NARROW
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = if (narrow) 80.dp else 16.dp)) { data ->
                 val c = Bento.colors
-                val bg = if (c.dark) Color(0xF24D4D52) else Color(0xF23A3A3D)
-                val fg = Color(0xFFFCFCFF)
-                Row(
-                    Modifier
-                        .shadow(if (c.dark) 0.dp else 4.dp, CircleShape, clip = false)
-                        .background(bg, CircleShape)
-                        .padding(start = 18.dp, end = if (data.visuals.actionLabel != null) 8.dp else 18.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(data.visuals.message, style = Bento.type.body, color = fg, modifier = Modifier.weight(1f, fill = false))
-                    data.visuals.actionLabel?.let { action ->
-                        Spacer(Modifier.width(Space.s))
-                        BentoButton(action, { data.performAction() }, kind = ButtonKind.TEXT)
-                    }
-                }
+                Snackbar(
+                    snackbarData = data,
+                    shape = CircleShape,
+                    containerColor = if (c.dark) Color(0xF24D4D52) else Color(0xF23A3A3D),
+                    contentColor = Color(0xFFFCFCFF),
+                    actionColor = c.accent,
+                )
             }
         }
     }
