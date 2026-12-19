@@ -167,22 +167,22 @@ internal fun BarPreview(states: Map<String, ItemState>, selected: String?, said:
         // The running strip's look is the opposite already.
         ColorMode.OPPOSITE -> live ?: Contrast.resolve(Contrast.DARK_TEXT, null)
     }
-    // While BentoBar is off there is no bar of its own to show: the preview is the window's own teal, in both themes.
-    val teal = Bento.colors.stripOff
-    val look = if (off) StripLook(Bento.colors.stripOffInk, true, cfg.textSize, cfg.spacingDp.dp, cfg.pill, teal)
+    // While BentoBar is off there is no bar of its own to show: the preview is One UI blue, in both themes.
+    val offBg = Bento.colors.stripOff
+    val look = if (off) StripLook(Bento.colors.stripOffInk, true, cfg.textSize, cfg.spacingDp.dp, cfg.pill, offBg)
         else StripLook(bar.fg, bar.barDark, cfg.textSize, cfg.spacingDp.dp, cfg.pill, bar.background)
     val barBrush = when {
-        off -> androidx.compose.ui.graphics.SolidColor(teal)
+        off -> androidx.compose.ui.graphics.SolidColor(offBg)
         bar.opaque -> androidx.compose.ui.graphics.SolidColor(bar.background)
-        bar.barDark -> Brush.horizontalGradient(listOf(Color(0xFF5B6F8A), Color(0xFF3F6F73), Color(0xFF4F7E78)))
-        else -> Brush.horizontalGradient(listOf(Color(0xFFDDE6F3), Color(0xFFD5E8E6), Color(0xFFE3EEE9)))
+        bar.barDark -> Brush.horizontalGradient(Palette.Dark.strip)
+        else -> Brush.horizontalGradient(Palette.Light.strip)
     }
     val select by androidx.compose.runtime.rememberUpdatedState(onSelect)
     val drags by androidx.compose.runtime.rememberUpdatedState(reorder)
     SideEffect {
         reorder?.look = look
         // The chip a carried row becomes stands on one plain color of the bar.
-        reorder?.ground = if (off) teal else if (bar.opaque) bar.background else if (bar.barDark) Color(0xFF3F6F73) else Color(0xFFD5E8E6)
+        reorder?.ground = if (off) offBg else if (bar.opaque) bar.background else if (bar.barDark) Palette.Dark.strip[1] else Palette.Light.strip[1]
     }
     val carried = reorder?.carried
     val target = (reorder?.drop as? Drop.At)?.spot?.zone?.area?.takeIf { carried != null }

@@ -34,7 +34,7 @@ fun OneUiWaiting(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     primaryDot: Color = Color(0xFF387AFF),
-    secondaryDot: Color = Color(0xFF00C4B4),
+    secondaryDot: Color = Color(0xFF85B0FF),
     description: String? = null,
 ) {
     val transition = rememberInfiniteTransition(label = "oneui-waiting")

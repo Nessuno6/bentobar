@@ -64,9 +64,13 @@ object Motion {
     val easing = CubicBezierEasing(0.22f, 0.25f, 0f, 1f)
     /** One UI 9 page-push easing (`cubic-bezier(0.22, 0.5, 0, 1)`). */
     val pushEasing = CubicBezierEasing(0.22f, 0.5f, 0f, 1f)
+    /** One UI 9 overshoot easing for Pop tab icon animations (`cubic-bezier(0.365, 0.483, 0, 1.215)`). */
+    val overshootEasing = CubicBezierEasing(0.365f, 0.483f, 0f, 1.215f)
     /** One UI 9 press recoil durations: 100ms linear press, 350ms decelerate release. */
     const val RECOIL_PRESS = 100
     const val RECOIL_RELEASE = 350
+    /** One UI 9 mandatory bottom-nav icon switch micro-animation duration (350ms). */
+    const val NAV_ICON = 350
 
     /** [spec], or straight to the end with "No animations". (The system's own scale Compose applies by itself.) */
     fun <T> spec(spec: FiniteAnimationSpec<T>): FiniteAnimationSpec<T> = if (off) snap() else spec

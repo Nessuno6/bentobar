@@ -27,10 +27,9 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RES = ROOT / "app/src/main/res/drawable"
-INK = ("#FF133F43", "#FF133F43")  # box: deep teal, flat (it was an ink-blue gradient until 1.0.2)
-# Compartments top to bottom: the bar, the tall one, two small ones. One hue, mint on teal: no set of colours
-# that reads as another brand (Play took 1.0's rice, salmon, tamago and edamame on blue for a third party's).
-FOOD = [("#FFF2FAF7", "#FFF2FAF7"), ("#FFCDE7DE", "#FFCDE7DE"), ("#FFA6D3C6", "#FFA6D3C6"), ("#FF82BEAE", "#FF82BEAE")]
+INK = ("#FF387AFF", "#FF387AFF")  # box: Samsung One UI 9 Blue
+# Compartments top to bottom: the bar, the tall one, two small ones. Monochromatic One UI 9 Blue tints.
+FOOD = [("#FFFCFCFF", "#FFFCFCFF"), ("#FFDCE8FF", "#FFDCE8FF"), ("#FFB3CEFF", "#FFB3CEFF"), ("#FF85B0FF", "#FF85B0FF")]
 # The grid on the 108 dp canvas, drawn at 0.92 around the centre for breathing room in round masks.
 X0, X1, Y0, Y1, GAP, BAR, R, SCALE = 29, 79, 30, 78, 4, 12, 6, 0.92
 

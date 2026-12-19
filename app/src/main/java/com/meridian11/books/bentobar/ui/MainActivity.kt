@@ -51,10 +51,10 @@ import com.meridian11.books.bentobar.items.Ticker
 enum class Page(@androidx.annotation.StringRes val label: Int, @androidx.annotation.StringRes val title: Int) {
     BAR(R.string.nav_bar, R.string.page_bar),
     LOOK(R.string.nav_look, R.string.page_look),
-    SETUP(R.string.nav_setup, R.string.page_setup),
-    ABOUT(R.string.nav_about, R.string.page_about),
     SEARCH(R.string.nano_nav_search, R.string.nano_page_search),
     NANO(R.string.nano_nav_tab, R.string.nano_page_tab),
+    SETUP(R.string.nav_setup, R.string.page_setup),
+    ABOUT(R.string.nav_about, R.string.page_about),
 }
 
 /**

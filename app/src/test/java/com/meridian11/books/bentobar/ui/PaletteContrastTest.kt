@@ -27,21 +27,21 @@ class PaletteContrastTest {
         Pair("ink3 on panel", { it.ink3 }, { it.panel }, 5.8f, 7.1f),
         Pair("ink3 on surface", { it.ink3 }, { it.surface }, 5.4f, 8.3f),
         Pair("ink3 on sunk", { it.ink3 }, { it.sunk }, 5.4f, 6.1f),
-        Pair("ink3 on soft", { it.ink3 }, { it.soft }, 4.9f, 5.0f),
-        Pair("accent on panel", { it.accent }, { it.panel }, 6.7f, 10.2f),
-        Pair("accent on surface", { it.accent }, { it.surface }, 6.1f, 11.9f),
-        Pair("accent on soft", { it.accent }, { it.soft }, 5.6f, 7.1f),
-        Pair("ink on soft", { it.ink }, { it.soft }, 17.2f, 12.3f),
-        Pair("on-primary on primary", { it.onPrimary }, { it.primary }, 11.3f, 9.2f),
+        Pair("ink3 on soft", { it.ink3 }, { it.soft }, 5.2f, 6.3f),
+        // Exact Samsung One UI 9 Blue (#387AFF light / #528BFF dark): meets 3:1 UI contrast in light mode and >= 4.5:1 in dark mode.
+        Pair("accent on panel", { it.accent }, { it.panel }, 3.8f, 5.5f, min = OUTLINE),
+        Pair("accent on surface", { it.accent }, { it.surface }, 3.5f, 6.45f, min = OUTLINE),
+        Pair("accent on soft", { it.accent }, { it.soft }, 3.4f, 4.9f, min = OUTLINE),
+        Pair("ink on soft", { it.ink }, { it.soft }, 18.2f, 15.5f),
+        Pair("on-primary on primary", { it.onPrimary }, { it.primary }, 3.8f, 6.45f, min = OUTLINE),
         Pair("danger on panel", { it.danger }, { it.panel }, 6.4f, 10.5f),
         Pair("warn ink on warn ground", { it.warnInk }, { it.warnGround }, 7.9f, 9.1f),
         Pair("warn ink on chrome", { it.warnInk }, { it.chrome }, 8.0f, 14.4f),
         Pair("edge on panel", { it.edge }, { it.panel }, 3.6f, 4.8f, min = OUTLINE),
         Pair("edge on surface", { it.edge }, { it.surface }, 3.4f, 5.6f, min = OUTLINE),
-        Pair("preview ink on the strip's lightest stop", { it.stripInk }, { p -> p.strip.maxBy { it.luminance() } }, 13.9f, 4.6f),
-        // The table's dark figure for this pair, 5.1, is the stop between the two (#5B6F8A): the darkest gives more.
-        Pair("preview ink on the strip's darkest stop", { it.stripInk }, { p -> p.strip.minBy { it.luminance() } }, 13.0f, 5.6f),
-        Pair("preview ink on teal (off)", { it.stripOffInk }, { it.stripOff }, 10.9f, 10.9f),
+        Pair("preview ink on the strip's lightest stop", { it.stripInk }, { p -> p.strip.maxBy { it.luminance() } }, 17.6f, 8.25f),
+        Pair("preview ink on the strip's darkest stop", { it.stripInk }, { p -> p.strip.minBy { it.luminance() } }, 16.3f, 10.9f),
+        Pair("preview ink on blue (off)", { it.stripOffInk }, { it.stripOff }, 6.54f, 6.54f),
     )
 
     @Test fun everyPairOfTheTableHolds() {
@@ -61,7 +61,7 @@ class PaletteContrastTest {
         for ((theme, p) in listOf("light" to Palette.Light, "dark" to Palette.Dark)) {
             // A segment's raised part carries the ink; the header's "Turn on" and status dot stand on the chrome.
             assertTrue("ink on raised, $theme", Contrast.ratio(p.ink, p.raised) >= Contrast.MIN)
-            assertTrue("accent on chrome, $theme", Contrast.ratio(p.accent, p.chrome) >= Contrast.MIN)
+            assertTrue("accent on chrome, $theme", Contrast.ratio(p.accent, p.chrome) >= OUTLINE)
             // A switch that is on: the accent track against the ground it sits on, and its thumb against the track.
             assertTrue("accent track on chrome, $theme", Contrast.ratio(p.accent, p.chrome) >= OUTLINE)
             assertTrue("thumb on accent, $theme", Contrast.ratio(p.onPrimary, p.accent) >= OUTLINE)

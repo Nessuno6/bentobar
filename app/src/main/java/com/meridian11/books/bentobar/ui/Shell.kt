@@ -45,6 +45,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -88,6 +91,8 @@ import com.meridian11.books.bentobar.R
 import com.meridian11.books.bentobar.bar.BarStatus
 import com.meridian11.books.bentobar.util.Sym
 import com.meridian11.books.bentobar.util.SymIcon
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** The settings window's three adaptive layouts (One UI 9 breakpoints: <600 compact, 600..1099 medium, >=1100 wide). */
 enum class WindowClass {
@@ -156,10 +161,28 @@ val tabs: List<Page> = Page.entries
 internal fun Page.glyph(): String = when (this) {
     Page.BAR -> Sym.WIDGETS
     Page.LOOK -> Sym.PALETTE
-    Page.SETUP -> Sym.SETTINGS
-    Page.ABOUT -> Sym.INFO
     Page.SEARCH -> Sym.SEARCH
     Page.NANO -> Sym.AUTO_AWESOME
+    Page.SETUP -> Sym.SETTINGS
+    Page.ABOUT -> Sym.INFO
+}
+
+/** Mandatory One UI 9 semantic tab-switch icon micro-animation archetype (references/08 §4.1). */
+private enum class NavIconMotion {
+    DirectionalNudge,
+    Rotate,
+    Ring,
+    Pop,
+    Tilt,
+}
+
+private fun Page.iconMotion(): NavIconMotion = when (this) {
+    Page.BAR -> NavIconMotion.Pop
+    Page.LOOK -> NavIconMotion.DirectionalNudge
+    Page.SEARCH -> NavIconMotion.Tilt
+    Page.NANO -> NavIconMotion.Pop
+    Page.SETUP -> NavIconMotion.Rotate
+    Page.ABOUT -> NavIconMotion.DirectionalNudge
 }
 
 /**
@@ -443,6 +466,17 @@ private fun NavRailDrawer(
     val requesters = remember { tabs.map { FocusRequester() } }
     val forward = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val toggleInteraction = remember { MutableInteractionSource() }
+    val selectedIndex = tabs.indexOf(page).coerceAtLeast(0)
+    val prevIndexRef = remember { mutableIntStateOf(selectedIndex) }
+    val travelDirRef = remember { mutableFloatStateOf(0f) }
+    val switchTick = remember { mutableIntStateOf(0) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != prevIndexRef.intValue) {
+            travelDirRef.floatValue = if (selectedIndex > prevIndexRef.intValue) 1f else -1f
+            prevIndexRef.intValue = selectedIndex
+            switchTick.intValue++
+        }
+    }
 
     Column(
         modifier
@@ -509,7 +543,9 @@ private fun NavRailDrawer(
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (chosen) selectedBg else Color.Transparent, RoundedCornerShape(16.dp))
                     .states(interaction, radius = 16.dp, ground = !chosen)
-                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) }
+                    .selectable(chosen, interaction, indication = null, role = Role.Tab) {
+                        if (chosen) switchTick.intValue++ else onPage(p)
+                    }
 
                 if (expanded) {
                     Row(
@@ -518,12 +554,7 @@ private fun NavRailDrawer(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box {
-                            SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
-                            if (p == Page.SETUP && step) {
-                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
-                            }
-                        }
+                        AnimatedNavIcon(p, chosen, step, travelDirRef.floatValue, switchTick.intValue)
                         Spacer(Modifier.width(12.dp))
                         Text(
                             stringResource(p.label),
@@ -541,12 +572,7 @@ private fun NavRailDrawer(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Box {
-                            SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
-                            if (p == Page.SETUP && step) {
-                                Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
-                            }
-                        }
+                        AnimatedNavIcon(p, chosen, step, travelDirRef.floatValue, switchTick.intValue)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             stringResource(p.label),
@@ -572,6 +598,17 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
     val c = Bento.colors
     val selectedBg = if (c.dark) OneUiGlassTokens.SelectedCapsuleDark else OneUiGlassTokens.SelectedCapsuleLight
     val pad = if (tabs.size >= 5) 2.dp else 4.dp
+    val selectedIndex = tabs.indexOf(page).coerceAtLeast(0)
+    val prevIndexRef = remember { mutableIntStateOf(selectedIndex) }
+    val travelDirRef = remember { mutableFloatStateOf(0f) }
+    val switchTick = remember { mutableIntStateOf(0) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex != prevIndexRef.intValue) {
+            travelDirRef.floatValue = if (selectedIndex > prevIndexRef.intValue) 1f else -1f
+            prevIndexRef.intValue = selectedIndex
+            switchTick.intValue++
+        }
+    }
     Row(
         modifier
             .widthIn(max = 430.dp.ofText())
@@ -588,7 +625,7 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
             val interaction = remember { MutableInteractionSource() }
             // One UI 9 tab jump pulse: indicator jumps immediately, starts darker & slightly inset, relaxes over 350ms.
             val pulse = remember { Animatable(0f) }
-            LaunchedEffect(chosen) {
+            LaunchedEffect(chosen, switchTick.intValue) {
                 if (chosen) {
                     pulse.snapTo(1f)
                     pulse.animateTo(0f, Motion.spec(tween(Motion.RECOIL_RELEASE, easing = Motion.easing)))
@@ -600,7 +637,9 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
                     .widthIn(min = 56.dp, max = 96.dp)
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
-                    .selectable(chosen, interaction, indication = null, role = Role.Tab) { onPage(p) },
+                    .selectable(chosen, interaction, indication = null, role = Role.Tab) {
+                        if (chosen) switchTick.intValue++ else onPage(p)
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 if (chosen) {
@@ -623,12 +662,7 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box {
-                        SymIcon(p.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
-                        if (p == Page.SETUP && step) {
-                            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
-                        }
-                    }
+                    AnimatedNavIcon(p, chosen, step, travelDirRef.floatValue, switchTick.intValue)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         stringResource(p.label),
@@ -638,6 +672,67 @@ private fun BottomNavCapsule(page: Page, onPage: (Page) -> Unit, step: Boolean, 
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Navigation destination icon with One UI 9 mandatory 350ms semantic tab-switch micro-animation
+ * (references/08 §4.1): Rotate for Setup gear, Tilt for Search, Pop for Bar/Nano, DirectionalNudge fallback.
+ */
+@Composable
+private fun AnimatedNavIcon(page: Page, chosen: Boolean, step: Boolean, travelDir: Float, switchTick: Int) {
+    val c = Bento.colors
+    val iconAnim = remember { Animatable(1f) }
+    val itemDir = remember { mutableFloatStateOf(0f) }
+    val motion = page.iconMotion()
+    LaunchedEffect(chosen, switchTick) {
+        if (chosen && switchTick > 0) {
+            itemDir.floatValue = travelDir
+            iconAnim.snapTo(0f)
+            val easing = if (motion == NavIconMotion.Pop) Motion.overshootEasing else Motion.easing
+            iconAnim.animateTo(1f, Motion.spec(tween(Motion.NAV_ICON, easing = easing)))
+        } else if (!chosen) {
+            iconAnim.snapTo(1f)
+        }
+    }
+    Box(
+        Modifier.graphicsLayer {
+            val t = iconAnim.value
+            if (t == 1f) return@graphicsLayer
+            when (motion) {
+                NavIconMotion.Rotate -> {
+                    rotationZ = -60f * (1f - t)
+                }
+                NavIconMotion.Ring -> {
+                    transformOrigin = TransformOrigin(0.5f, 0.15f)
+                    rotationZ = sin(t.coerceIn(0f, 1f) * 3f * PI.toFloat()) * (1f - t.coerceIn(0f, 1f)) * -16f
+                }
+                NavIconMotion.Pop -> {
+                    val s = 0.88f + 0.12f * t
+                    scaleX = s
+                    scaleY = s
+                    translationY = -2.dp.toPx() * sin(t.coerceIn(0f, 1f) * PI.toFloat())
+                }
+                NavIconMotion.Tilt -> {
+                    val arch = sin(t.coerceIn(0f, 1f) * PI.toFloat())
+                    rotationZ = -12f * arch
+                    val s = 1f + 0.05f * arch
+                    scaleX = s
+                    scaleY = s
+                }
+                NavIconMotion.DirectionalNudge -> {
+                    translationX = -itemDir.floatValue * 3.dp.toPx() * (1f - t)
+                    val s = 0.90f + 0.10f * t
+                    scaleX = s
+                    scaleY = s
+                }
+            }
+        },
+    ) {
+        SymIcon(page.glyph(), size = 24.sp, filled = chosen, color = if (chosen) c.ink else c.ink2)
+        if (page == Page.SETUP && step) {
+            Box(Modifier.align(Alignment.TopEnd).size(6.dp).background(c.warnInk, CircleShape))
         }
     }
 }
@@ -699,14 +794,14 @@ internal fun Mark(description: String?, side: Dp = 24.dp) {
         drawPath(Path().apply { moveTo(19f * u, 14.5f * u); lineTo(16f * u, 17f * u); lineTo(19f * u, 19.5f * u) },
             MARK_BOX, style = Stroke(2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
         for (x in listOf(37f, 42.5f, 48f)) drawCircle(MARK_BOX, 1.7f * u, Offset(x * u, 17f * u))
-        box(11f, 26f, 19f, 27f, 5f, Color(0xFFCDE7DE))
-        box(34f, 26f, 19f, 11.5f, 5f, Color(0xFFA6D3C6))
-        box(34f, 41.5f, 19f, 11.5f, 5f, Color(0xFF82BEAE))
+        box(11f, 26f, 19f, 27f, 5f, Color(0xFFDCE8FF))
+        box(34f, 26f, 19f, 11.5f, 5f, Color(0xFFB3CEFF))
+        box(34f, 41.5f, 19f, 11.5f, 5f, Color(0xFF85B0FF))
     }
 }
 
 private val COMPACT_TOP_HEIGHT = 64.dp
 private val RAIL_WIDTH = 76.dp
 private val DRAWER_WIDTH = 176.dp
-private val MARK_BOX = Color(0xFF133F43)
-private val MARK_RICE = Color(0xFFF2FAF7)
+private val MARK_BOX = Color(0xFF387AFF)
+private val MARK_RICE = Color(0xFFFCFCFF)
