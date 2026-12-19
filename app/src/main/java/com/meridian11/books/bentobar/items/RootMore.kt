@@ -167,11 +167,11 @@ object RootBt {
 
     /**
      * Samsung's companion-device battery list (what its battery widget shows), read via Shizuku or `su` + [RootTool]:
-     * only the system or shell may ask Android for it. The record of [address], if any.
+     * only the system or shell may ask Android for it. The record of [address] (or matching [name]), if any.
      */
-    @Synchronized fun companion(address: String): DevicesRules.Companion? {
+    @Synchronized fun companion(address: String, name: String = ""): DevicesRules.Companion? {
         refreshCompanions()
-        return companions[address.uppercase()]
+        return DevicesRules.matchCompanion(companions, address, name)
     }
 
     /** Raw lines from the latest companion-device battery read, for surfacing watches/devices not matched via classic BT. */

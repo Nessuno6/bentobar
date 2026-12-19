@@ -21,9 +21,44 @@ class ShizukuService(private val context: Context?) : IPrivilegedService.Stub() 
         return PrivRules.encode(result.exitCode, result.output)
     }
 
-    override fun batteries(): String = runCatching {
-        RootTool.readBatteries(context)
-    }.getOrElse { e -> "error\t${(e.cause ?: e).javaClass.simpleName}\n" }
+    override fun batteries(): String {
+        val direct = runCatching { RootTool.readBatteries(context) }
+        direct.getOrNull()?.let { return it }
+        val err = direct.exceptionOrNull()
+        val cause = err?.cause ?: err
+        // On non-rooted Samsung One UI devices running Shizuku as shell (uid=2000), semGetDeviceBatteryInfos()
+        // throws SecurityException because SEM_BATTERY_INFO is signature|privileged. Fall back to shell-permitted
+        // READ_LOGS (DeviceBatteryInfoService / BatteryWidget) and DUMP (bluetooth_manager SemMetadata).
+        if (cause is SecurityException || Process.myUid() != 0) {
+            val fallback = runCatching { readShellFallback() }.getOrNull()
+            if (fallback != null) return fallback
+        }
+        return "error\t${cause?.javaClass?.simpleName ?: "Exception"}\n"
+    }
+
+    private fun readShellFallback(): String? {
+        val logcat = execProcess(
+            listOf(
+                "logcat", "-d", "-s",
+                "DeviceBatteryInfoService",
+                "BluetoothDeviceBatteryManager",
+                "BatteryWidget/DeviceInfoManager",
+                "BatteryWidget/GalaxyBudsTypeConverter",
+            ),
+            5_000L,
+        )?.takeIf { it.exitCode == 0 }?.output.orEmpty()
+        val semMeta = execProcess(
+            listOf("sh", "-c", "dumpsys bluetooth_manager | sed -n '/^SemMetadata:/,/^SilenceDeviceManager:/p'"),
+            5_000L,
+        )?.takeIf { it.exitCode == 0 }?.output.orEmpty()
+        if (logcat.isEmpty() && semMeta.isEmpty()) return null
+        val selfName = runCatching {
+            context?.contentResolver?.let { cr ->
+                android.provider.Settings.Global.getString(cr, android.provider.Settings.Global.DEVICE_NAME)
+            }
+        }.getOrNull().orEmpty()
+        return CompanionFallbackRules.parse(logcat, semMeta, selfName)
+    }
 
     override fun destroy() {
         exitProcess(0)

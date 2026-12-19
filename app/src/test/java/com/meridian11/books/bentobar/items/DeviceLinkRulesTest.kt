@@ -87,6 +87,32 @@ class DeviceLinkRulesTest {
     }
 
     @Test
+    fun encodePushPayloadHandlesTrailingSpacesAndStandaloneCasesWhenEarbudsAreDisconnected() {
+        val self = Device("self", "Galaxy S25 Ultra", Kind.PHONE, 90, charging = false)
+        val buds = Device("bt:buds", "Francesco's Buds4 Pro", Kind.HEADPHONES, 56, charging = false, ears = Ears.BOTH)
+
+        // Trailing space in saved case key still attaches to Buds4 Pro, while disconnected Other Buds emits kind="case".
+        val json = DeviceLinkRules.encodePushPayload(
+            self = self,
+            own = listOf(buds),
+            cases = mapOf(
+                "Francesco's Buds4 Pro " to (84 to false),
+                "Other Buds " to (72 to true),
+            ),
+        )
+        assertTrue(json.contains("\"casePct\":84"))
+        assertTrue(json.contains("\"kind\":\"case\""))
+        assertTrue(json.contains("\"name\":\"Other Buds\""))
+        assertTrue(json.contains("\"casePct\":72"))
+        assertTrue(json.contains("\"caseChg\":true"))
+
+        // Standalone remote case row is excluded from incoming() devices and extracted by incomingCases().
+        val caseRow = RemoteRow("p1", "Phone", "lan", isSelf = false, kind = "case", name = "Other Buds", percent = 72, charging = true, speed = 0, casePercent = 72, caseCharging = true)
+        assertTrue(DeviceLinkRules.incoming(listOf(caseRow), emptyList()).isEmpty())
+        assertEquals(listOf(Triple("Other Buds", 72, true)), DeviceLinkRules.incomingCases(listOf(caseRow)))
+    }
+
+    @Test
     fun peerLabelFormatsSingleAndMultiplePeersCleanly() {
         assertNull(DeviceLinkRules.peerLabel(emptyList()))
         assertEquals("Galaxy S25 Ultra", DeviceLinkRules.peerLabel(listOf("Galaxy S25 Ultra")))

@@ -93,6 +93,22 @@ object Link {
         io.execute { pushLocal(force = false) }
     }
 
+    /**
+     * Synchronously pushes [own] + self + saved cases to Better Ecosystem Services from a background
+     * worker (e.g. `WidgetUpdater` or `BesRefreshReceiver`), ensuring the push finishes before the
+     * job or broadcast completes and Android can freeze the process.
+     */
+    fun pushLocalNow(own: List<Device>? = null, force: Boolean = false) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            io.execute { pushLocal(force = force, preReadOwn = own) }
+            return
+        }
+        loadEnabled()
+        if (!enabled) return
+        registerObserverIfPossible()
+        pushLocal(force = force, preReadOwn = own)
+    }
+
     /** Turns the BES device link on, refreshes immediately, and returns true if BES is ready (false if setup is needed). */
     fun enable(): Boolean {
         ensureStarted()
@@ -305,17 +321,17 @@ object Link {
         }
     }
 
-    private fun pushLocal(force: Boolean) {
+    private fun pushLocal(force: Boolean, preReadOwn: List<Device>? = null) {
         val app = Env.app
         if (!enabled || !isPackageInstalled(app, DeviceLinkRules.BES_PACKAGE)) return
         if (!isPackageInstalled(app, DeviceLinkRules.BES_PLUGIN_PACKAGE)) return
         val self = readSelfDevice(app)
-        val own = runCatching { DevicesItem.forOtherApps() }.getOrDefault(emptyList())
+        val own = preReadOwn ?: runCatching { DevicesItem.forOtherApps() }.getOrDefault(emptyList())
         val cases = Cases.all().associate { it.name to (it.level to Cases.charging(it.name)) }
         val payload = DeviceLinkRules.encodePushPayload(self, own, cases)
         val now = SystemClock.elapsedRealtime()
         if (!force && payload == lastPushPayload && now - lastPushAt < DeviceLinkRules.PULL_EVERY_MS) return
-        if (!force && now - lastPushAt < 3_000L) return
+        if (!force && payload == lastPushPayload && now - lastPushAt < 3_000L) return
         val ok = runCatching {
             val args = Bundle().apply { putString(DeviceLinkRules.EXTRA_PAYLOAD, payload) }
             val res = app.contentResolver.call(BES_URI, DeviceLinkRules.METHOD_PUSH, null, args)

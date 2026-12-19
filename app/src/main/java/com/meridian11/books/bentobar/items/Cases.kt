@@ -18,27 +18,36 @@ object Cases {
     private val chargingAt = HashMap<String, Long>()
 
     /** Whether [name]'s case was charging when last read, a moment ago. */
-    @Synchronized fun charging(name: String): Boolean =
-        chargingAt[name]?.let { System.currentTimeMillis() - it < DevicesRules.CASE_FRESH_MS } == true
+    @Synchronized fun charging(name: String): Boolean {
+        val key = name.trim().lowercase()
+        return chargingAt[key]?.let { System.currentTimeMillis() - it < DevicesRules.CASE_FRESH_MS } == true
+    }
 
-    @Synchronized fun saw(name: String, level: Int, charging: Boolean = false) {
-        if (name.isBlank()) return
+    @Synchronized fun saw(name: String, level: Int, charging: Boolean = false, seenAt: Long = System.currentTimeMillis()) {
+        val clean = name.trim()
+        if (clean.isEmpty() || level !in 1..100) return
+        val key = clean.lowercase()
         val now = System.currentTimeMillis()
-        if (charging) chargingAt[name] = now else chargingAt.remove(name)
-        val was = all().firstOrNull { it.name == name }
-        if (was != null && was.level == level && now - was.at < DevicesRules.CASE_FRESH_MS / 2) return
-        val next = DevicesRules.remember(all(), name, level, now)
+        val at = seenAt.coerceAtMost(now)
+        val was = all().firstOrNull { it.name.trim().equals(clean, ignoreCase = true) }
+        // Never overwrite a newer local case reading with an older remote snapshot.
+        if (was != null && at < was.at - DevicesRules.CASE_FRESH_MS / 2) return
+        if (charging) chargingAt[key] = now else chargingAt.remove(key)
+        if (was != null && was.level == level && (at <= was.at || at - was.at < DevicesRules.CASE_FRESH_MS / 2)) return
+        val next = DevicesRules.remember(all(), clean, level, at)
         cached = next
         prefs.edit().putString(KEY, DevicesRules.encodeCases(next)).apply()
     }
 
     /** Removes [name]'s saved case from the device, the widget and any watching apps. */
     @Synchronized fun forget(name: String) {
-        chargingAt.remove(name)
-        val next = DevicesRules.forgetCase(all(), name)
+        val clean = name.trim()
+        chargingAt.remove(clean.lowercase())
+        val next = DevicesRules.forgetCase(all(), clean)
         cached = next
         prefs.edit().putString(KEY, DevicesRules.encodeCases(next)).apply()
-        com.meridian11.books.bentobar.widget.WidgetStore.forget(Env.app, "case:$name")
+        com.meridian11.books.bentobar.widget.WidgetStore.forget(Env.app, "case:$clean")
+        if (clean != name) com.meridian11.books.bentobar.widget.WidgetStore.forget(Env.app, "case:$name")
         com.meridian11.books.bentobar.widget.WidgetUpdater.changed()
         Ticker.refresh()
         if (com.meridian11.books.bentobar.data.Sharing.on.value) {

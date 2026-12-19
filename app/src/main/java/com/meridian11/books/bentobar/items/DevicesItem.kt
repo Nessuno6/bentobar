@@ -196,23 +196,24 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
         val bondedAudio = bonded.mapNotNull { d ->
             runCatching {
                 val addr = d.address.orEmpty()
-                val name = d.alias ?: d.name.orEmpty()
-                if (addr.isNotEmpty() && name.isNotBlank()) bondedNames[addr.uppercase()] = name
+                val rawName = (d.alias ?: d.name.orEmpty()).trim()
+                if (addr.isNotEmpty() && rawName.isNotBlank()) bondedNames[addr.uppercase()] = rawName
                 val cls = d.bluetoothClass?.deviceClass ?: 0
-                val companion = RootBt.companion(addr)
+                val companion = RootBt.companion(addr, rawName)
                 val baseKind = DevicesRules.kindOf(cls)
-                val kind = baseKind ?: if (DevicesRules.looksLikeWatch(name)) DevicesRules.Kind.WATCH else null
+                val kind = baseKind ?: if (DevicesRules.looksLikeWatch(rawName)) DevicesRules.Kind.WATCH else null
                 if (kind == null) null
                 // A Galaxy Watch connected via BLE/Wearable can report classic isConnected=false while Samsung's companion list has it live.
                 else if (isConnected.invoke(d) != true && !(kind == DevicesRules.Kind.WATCH && companion != null)) null
                 else {
+                    val name = if (kind == DevicesRules.Kind.WATCH && companion?.name?.isNotBlank() == true) companion.name else rawName
                     var level = batteryLevel.invoke(d) as? Int ?: -1
                     // With Shizuku or root, Samsung's companion battery list (watches, Buds): live, and says when one charges. A watch's
                     // level comes from it first (Android has none), then from the Galaxy Wearable plugin's records.
                     // The earbuds' case, while Samsung knows its level: kept, to show until the next reading.
                     if (kind == DevicesRules.Kind.HEADPHONES) companion?.case?.let { Cases.saw(name, it, companion.caseCharging) }
                     val hasCase = kind == DevicesRules.Kind.HEADPHONES &&
-                        (companion?.case != null || Cases.all().any { it.name.equals(name, ignoreCase = true) })
+                        (companion?.case != null || Cases.all().any { it.name.trim().equals(name, ignoreCase = true) })
                     if (kind == DevicesRules.Kind.WATCH) level = companion?.level ?: level.takeIf { it in 0..100 } ?: RootBt.watchLevel(addr) ?: -1
                     else if (kind == DevicesRules.Kind.HEADPHONES && level !in 0..100) level = companion?.level ?: level
                     DevicesRules.Audio(addr, name, level,
@@ -232,11 +233,23 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
         }
         // Surface any Galaxy Watch or companion accessory reported directly by Samsung's companion battery list
         // even when not matched in classic bondedDevices (e.g. BLE-only, different address, or Wi-Fi connected watch).
-        val extras = DevicesRules.companionExtras(RootBt.companionsRaw(), bondedAudio, bondedNames)
+        val rawCompanions = RootBt.companionsRaw()
+        val extras = DevicesRules.companionExtras(rawCompanions, bondedAudio, bondedNames)
         for (e in extras) {
             if (DevicesRules.kindOf(e.deviceClass) == DevicesRules.Kind.HEADPHONES) {
-                RootBt.companion(e.address)?.let { c -> c.case?.let { Cases.saw(e.name, it, c.caseCharging) } }
+                RootBt.companion(e.address, e.name)?.let { c -> c.case?.let { Cases.saw(e.name, it, c.caseCharging) } }
             }
+        }
+        // Also harvest any recently-reported charging case level from companion metadata even if the earbuds
+        // have already disconnected after closing the lid.
+        for ((addr, comp) in DevicesRules.companions(rawCompanions)) {
+            val caseLevel = comp.case ?: continue
+            val caseName = comp.name.ifBlank {
+                bondedNames[addr] ?: bondedNames.entries.firstOrNull { (k, _) ->
+                    !addr.startsWith("02:00:") && k.length == 17 && k.takeLast(5) == addr.takeLast(5)
+                }?.value.orEmpty()
+            }.trim()
+            if (caseName.isNotEmpty()) Cases.saw(caseName, caseLevel, comp.caseCharging)
         }
         return bondedAudio + extras
     }
@@ -286,6 +299,7 @@ object DevicesItem : ItemType("devices", R.string.item_devices_title, Sym.MOUSE,
             shared = read()
             sharedAt = now
             DevicesProvider.read(shared)
+            Link.onLocalDevicesChanged()
             return shared
         }
     }

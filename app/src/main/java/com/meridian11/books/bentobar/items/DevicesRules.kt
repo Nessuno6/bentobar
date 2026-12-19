@@ -52,7 +52,8 @@ object DevicesRules {
     data class Companion(val level: Int, val charging: Boolean, val case: Int? = null,
                          val leftCharging: Boolean = false, val rightCharging: Boolean = false, val caseCharging: Boolean = false,
                          val left: Int? = null, val right: Int? = null,
-                         val leftPresent: Boolean = false, val rightPresent: Boolean = false, val earbuds: Boolean = false) {
+                         val leftPresent: Boolean = false, val rightPresent: Boolean = false, val earbuds: Boolean = false,
+                         val name: String = "") {
         /** Which earbuds charge in their case, as One UI marks them: both, the left one, the right one, or none. */
         val chargingEars: Ears? get() = when {
             leftCharging && rightCharging -> Ears.BOTH
@@ -87,7 +88,7 @@ object DevicesRules {
         val byAddr = LinkedHashMap<String, Companion>()
         for (line in out.lineSequence()) {
             val f = line.trim().split('\t')
-            if (f.size < 5 || f[0] != "device") continue
+            if (f.size < 5 || (f[0] != "device" && f[0] != "meta")) continue
             val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: continue
             val type = f[2].trim().toIntOrNull()
             fun pct(i: Int) = f.getOrNull(i)?.trim()?.toIntOrNull()?.takeIf { it in 1..100 }
@@ -100,10 +101,12 @@ object DevicesRules {
                 ?: listOfNotNull(left, right).minOrNull()
                 ?: continue
             val status = f[4].trim().toIntOrNull()
+            val name = f.getOrNull(11)?.trim().orEmpty()
             val cur = Companion(level, status == 2 || status == 5, pct(7),
                 leftCharging = on(8), rightCharging = on(9), caseCharging = on(10),
                 left = left, right = right,
-                leftPresent = present(8), rightPresent = present(9), earbuds = type == 3)
+                leftPresent = present(8), rightPresent = present(9), earbuds = type == 3,
+                name = name)
             val prev = byAddr[address]
             byAddr[address] = if (prev == null) cur else Companion(
                 level = if (cur.earbuds || cur.left != null || cur.right != null) cur.level else prev.level,
@@ -117,31 +120,74 @@ object DevicesRules {
                 leftPresent = prev.leftPresent || cur.leftPresent,
                 rightPresent = prev.rightPresent || cur.rightPresent,
                 earbuds = prev.earbuds || cur.earbuds,
+                name = cur.name.ifEmpty { prev.name },
             )
         }
         return byAddr
     }
 
+    /**
+     * Looks up a companion record by exact uppercase MAC, then 5-char MAC suffix (for masked `XX:XX:XX:XX:HH:HH`
+     * entries from Samsung's shell fallback), then normalized name or watch model token.
+     */
+    fun matchCompanion(companions: Map<String, Companion>, address: String, name: String = ""): Companion? {
+        if (companions.isEmpty()) return null
+        val upper = address.trim().uppercase()
+        if (upper.length == 17) {
+            companions[upper]?.let { return it }
+            val suf = upper.takeLast(5)
+            companions.entries.firstOrNull { (k, _) ->
+                k.length == 17 && !k.startsWith("02:00:") && k.takeLast(5) == suf
+            }?.value?.let { return it }
+        }
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            companions.values.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.let { return it }
+            if (looksLikeWatch(clean)) {
+                val token = watchToken(clean)
+                if (token != null) {
+                    companions.values.firstOrNull { it.name.isNotEmpty() && watchToken(it.name) == token }?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun watchToken(name: String): String? =
+        Regex("""\b(watch\s*\d*\w*|galaxy\s+fit\s*\d*\w*|gear\s+\w+)\b""", RegexOption.IGNORE_CASE)
+            .find(name)?.value?.lowercase()?.replace(Regex("\\s+"), "")
+
     /** An earbuds' case as last read: whose (the earbuds' name), its level, and when ([at]: wall-clock milliseconds). */
     data class Case(val name: String, val level: Int, val at: Long)
 
     /** The cases kept, newest first: [level] for [name] now replaces what was kept of it. A few at most. */
-    fun remember(cases: List<Case>, name: String, level: Int, at: Long): List<Case> =
-        (listOf(Case(name, level, at)) + cases.filter { it.name != name }).take(CASES_MAX)
+    fun remember(cases: List<Case>, name: String, level: Int, at: Long): List<Case> {
+        val clean = name.trim()
+        if (clean.isEmpty()) return cases
+        return (listOf(Case(clean, level, at)) + cases.filter { !it.name.trim().equals(clean, ignoreCase = true) }).take(CASES_MAX)
+    }
 
     /** Drops [name]'s saved case from [cases]. */
-    fun forgetCase(cases: List<Case>, name: String): List<Case> = cases.filter { it.name != name }
+    fun forgetCase(cases: List<Case>, name: String): List<Case> {
+        val clean = name.trim()
+        return cases.filter { !it.name.trim().equals(clean, ignoreCase = true) }
+    }
     private const val CASES_MAX = 6
 
     /** The cases as kept on the device: a line each, level, time and name, separated by tabs. */
-    fun encodeCases(cases: List<Case>): String = cases.joinToString("\n") { "${it.level}\t${it.at}\t${it.name.replace(Regex("[\\t\\r\\n]+"), " ")}" }
+    fun encodeCases(cases: List<Case>): String = cases.joinToString("\n") { "${it.level}\t${it.at}\t${it.name.replace(Regex("[\\t\\r\\n]+"), " ").trim()}" }
 
-    fun decodeCases(text: String?): List<Case> = text.orEmpty().lineSequence().mapNotNull { l ->
-        val f = l.split('\t', limit = 3)
-        val level = f.getOrNull(0)?.toIntOrNull()?.takeIf { it in 1..100 } ?: return@mapNotNull null
-        val at = f.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
-        f.getOrNull(2)?.takeIf { it.isNotBlank() }?.let { Case(it, level, at) }
-    }.toList()
+    fun decodeCases(text: String?): List<Case> {
+        val seen = HashSet<String>()
+        return text.orEmpty().lineSequence().mapNotNull { l ->
+            val f = l.split('\t', limit = 3)
+            val level = f.getOrNull(0)?.toIntOrNull()?.takeIf { it in 1..100 } ?: return@mapNotNull null
+            val at = f.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+            val name = f.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            if (!seen.add(name.lowercase())) return@mapNotNull null
+            Case(name, level, at)
+        }.toList()
+    }
 
     /** A case read this recently is shown as it is now, without when. */
     const val CASE_FRESH_MS = 2 * 60_000L
@@ -212,11 +258,12 @@ object DevicesRules {
      * classic bonded-devices loop (e.g. a Galaxy Watch connected over BLE/Wearable or with an uncategorized BT class).
      */
     fun companionExtras(out: String, already: List<Audio>, bondedNames: Map<String, String> = emptyMap()): List<Audio> {
-        val byAddr = companions(out)
+        val liveOnly = out.lineSequence().filter { it.trimStart().startsWith("device\t") }.joinToString("\n")
+        val byAddr = companions(liveOnly)
         if (byAddr.isEmpty()) return emptyList()
         val types = HashMap<String, Int>()
         val names = HashMap<String, String>()
-        for (line in out.lineSequence()) {
+        for (line in liveOnly.lineSequence()) {
             val f = line.trim().split('\t')
             if (f.size < 5 || f[0] != "device") continue
             val address = f[1].trim().uppercase().takeIf { it.length == 17 } ?: continue
@@ -227,16 +274,23 @@ object DevicesRules {
             if (rawName.isNotEmpty() && address !in names) names[address] = rawName
         }
         val seenAddrs = already.map { it.address.uppercase() }.toSet()
+        val seenSuffixes = already.mapNotNull { a -> a.address.uppercase().takeIf { it.length == 17 && !it.startsWith("02:00:") }?.takeLast(5) }.toSet()
         val seenNames = already.map { it.name.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val seenWatchTokens = already.filter { kindOf(it.deviceClass) == Kind.WATCH }.mapNotNull { watchToken(it.name) }.toSet()
         return byAddr.mapNotNull { (addr, comp) ->
             if (addr in seenAddrs) return@mapNotNull null
+            if (!addr.startsWith("02:00:") && addr.takeLast(5) in seenSuffixes) return@mapNotNull null
             val type = types[addr]
             val resolvedName = names[addr]?.takeIf { it.isNotBlank() }
                 ?: bondedNames[addr]?.takeIf { it.isNotBlank() }
+                ?: bondedNames.entries.firstOrNull { (k, _) ->
+                    !addr.startsWith("02:00:") && k.length == 17 && k.takeLast(5) == addr.takeLast(5)
+                }?.value?.takeIf { it.isNotBlank() }
                 ?: if (type == 4 || type == 7 || type == 11) "Galaxy Watch" else ""
             val kind = companionKind(type, resolvedName) ?: return@mapNotNull null
-            val name = resolvedName.ifBlank { if (kind == Kind.WATCH) "Galaxy Watch" else return@mapNotNull null }
-            if (name.trim().lowercase() in seenNames) return@mapNotNull null
+            val name = resolvedName.trim().ifBlank { if (kind == Kind.WATCH) "Galaxy Watch" else return@mapNotNull null }
+            if (name.lowercase() in seenNames) return@mapNotNull null
+            if (kind == Kind.WATCH && watchToken(name)?.let { it in seenWatchTokens } == true) return@mapNotNull null
             val cls = when (kind) {
                 Kind.WATCH -> WEARABLE
                 Kind.HEADPHONES -> AUDIO_VIDEO

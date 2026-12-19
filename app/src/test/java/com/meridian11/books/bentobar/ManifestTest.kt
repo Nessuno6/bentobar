@@ -155,7 +155,7 @@ class ManifestTest {
             .filter { it.attr("exported") == "true" }.map { it.attr("name") }.toSet()
         assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
             ".items.MediaAccess", ".items.NoticeAccess", ".items.DevicesProvider", ".items.ItemsProvider", ".widget.WidgetSettingsActivity",
-            "rikka.shizuku.ShizukuProvider"), exported)
+            ".widget.BesRefreshReceiver", "rikka.shizuku.ShizukuProvider"), exported)
         val shizukuProvider = application.all("provider").single { it.attr("name") == "rikka.shizuku.ShizukuProvider" }
         assertEquals("android.permission.INTERACT_ACROSS_USERS_FULL", shizukuProvider.attr("permission"))
         for (service in application.all("service")) if (service.getAttributeNS(tools, "node") != "remove") {
@@ -207,7 +207,7 @@ class ManifestTest {
         val hooks = if (type == "debug") setOf(".util.DebugReceiver", ".util.BarFlipActivity") else emptySet()
         assertEquals(setOf(".ui.MainActivity", ".ui.BarMenuActivity", ".bar.BarService", ".tile.BarTile", ".tile.AwakeTile", ".tile.LinkTile", ".tile.TimerTile",
             ".items.MediaAccess", ".items.NoticeAccess", ".items.DevicesProvider", ".items.ItemsProvider", ".widget.WidgetSettingsActivity",
-            "rikka.shizuku.ShizukuProvider", "androidx.profileinstaller.ProfileInstallReceiver") + hooks, exported)
+            ".widget.BesRefreshReceiver", "rikka.shizuku.ShizukuProvider", "androidx.profileinstaller.ProfileInstallReceiver") + hooks, exported)
         // The one a library adds: AndroidX's profile installer, which only the shell (it holds DUMP) can start.
         val installer = app.all("receiver").single { it.attr("name") == "androidx.profileinstaller.ProfileInstallReceiver" }
         assertEquals("android.permission.DUMP", installer.attr("permission"))

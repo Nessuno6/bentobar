@@ -103,6 +103,15 @@ class CustomWidget : BaseWidget() {
     override fun grid(ctx: Context, id: Int, opts: Bundle) = WidgetStore.grid(ctx, id)
 }
 
+/** Woken by Better Ecosystem Services on BT events or peer requests so widget-only phones push fresh Watch/Buds/case levels. */
+class BesRefreshReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != com.meridian11.books.bentobar.items.DeviceLinkRules.ACTION_BES_REFRESH_REQUEST) return
+        val p = goAsync()
+        WidgetUpdater.updateAsync(ctx, forcePush = true) { p.finish() }
+    }
+}
+
 /** Refreshes the widgets every 15 minutes, the least Android allows; set again whenever a widget updates. */
 class WidgetJob : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
@@ -190,12 +199,12 @@ object WidgetUpdater {
         main.postDelayed(soon, 1_500L)
     }
 
-    fun updateAsync(ctx: Context, ids: IntArray? = null, done: () -> Unit = {}) {
+    fun updateAsync(ctx: Context, ids: IntArray? = null, forcePush: Boolean = false, done: () -> Unit = {}) {
         val app = ctx.applicationContext
         worker.execute {
             try {
                 Env.init(app)
-                update(app, ids ?: allIds(app))
+                update(app, ids ?: allIds(app), forcePush = forcePush)
             } catch (_: Throwable) {
                 // A widget that can't be drawn keeps what it showed.
             } finally {
@@ -226,8 +235,9 @@ object WidgetUpdater {
     private const val LINK_GRACE_MS = 2 * 60_000L
 
     /** Every device the widgets can show, in default order. Background thread. */
-    private fun rawCells(ctx: Context): List<Cell> {
+    private fun rawCells(ctx: Context, forcePush: Boolean = false): List<Cell> {
         val own = DevicesItem.forOtherApps()
+        Link.pushLocalNow(own, force = forcePush)
         val cases = Cases.all().map { c ->
             Cell("case:${c.name}", ctx.getString(R.string.devices_case_of, c.name), Kind.CASE, c.level, Cases.charging(c.name), seenAt = c.at)
         }
@@ -252,10 +262,16 @@ object WidgetUpdater {
             level.takeIf { it >= 0 }?.let { it * 100 / scale }, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
     }
 
-    private fun update(ctx: Context, ids: IntArray) {
-        if (ids.isEmpty()) return
+    private fun update(ctx: Context, ids: IntArray, forcePush: Boolean = false) {
+        if (ids.isEmpty()) {
+            if (forcePush) {
+                val own = DevicesItem.forOtherApps()
+                Link.pushLocalNow(own, force = true)
+            }
+            return
+        }
         val mgr = AppWidgetManager.getInstance(ctx)
-        val raw = rawCells(ctx)
+        val raw = rawCells(ctx, forcePush = forcePush)
         val known = WidgetStore.known(ctx)
         // Followed by the launcher itself, light or dark, without a new drawing; else one colour, as chosen per widget.
         val black = ColorStateList.valueOf(Color.BLACK)
